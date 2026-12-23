@@ -176,6 +176,50 @@ esmc_status_t esmc_metal_bench_fused_swiglu(
     uint32_t bench_iters,
     double* out_gbs);
 
+esmc_status_t esmc_metal_gemm_mma_q8_0(
+    const void* weights,
+    const float* x,
+    float* y,
+    size_t n_particles,
+    size_t rows,
+    size_t cols);
+
+esmc_status_t esmc_metal_gemm_mma_q4_0(
+    const void* weights,
+    const float* x,
+    float* y,
+    size_t n_particles,
+    size_t rows,
+    size_t cols);
+
+esmc_status_t esmc_metal_gemm_mma_q4_k(
+    const void* weights,
+    const float* x,
+    float* y,
+    size_t n_particles,
+    size_t rows,
+    size_t cols);
+
+esmc_status_t esmc_metal_gemm_mma_q6_k(
+    const void* weights,
+    const float* x,
+    float* y,
+    size_t n_particles,
+    size_t rows,
+    size_t cols);
+
+esmc_status_t esmc_metal_bench_gemm_mma(
+    esmc_metal_quant_t quant,
+    const void* weights,
+    const float* x,
+    float* y,
+    size_t n_particles,
+    size_t rows,
+    size_t cols,
+    uint32_t warmup_iters,
+    uint32_t bench_iters,
+    double* out_effective_gbs);
+
 #ifdef __cplusplus
 }
 #endif

@@ -153,6 +153,10 @@ int test_flash_decode() {
     if (run_single_head(32u, 496u, 16u, &e32, &m32, &r32) != 0) return 3;
     if (e32 > 1e-5 || m32 > 2e-4 || r32 < 90.0) return 4;
 
+    double e2k = 0.0, m2k = 0.0, r2k = 0.0;
+    if (run_single_head(32u, 2032u, 16u, &e2k, &m2k, &r2k) != 0) return 4;
+    if (e2k > 1e-5 || m2k > 2e-4 || r2k < 95.0) return 4;
+
     double e1 = 0.0, m1 = 0.0, r1 = 0.0;
     if (run_single_head(1u, 32u, 7u, &e1, &m1, &r1) != 0 || e1 > 1e-5 || m1 > 2e-4 || r1 != 0.0) return 5;
 

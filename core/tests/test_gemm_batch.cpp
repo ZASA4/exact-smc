@@ -91,6 +91,15 @@ int test_gemm_batch() {
             std::fprintf(stderr, "FAIL: Metal GEMM Q8_0 N=%zu err=%.3e\n", n, merr);
             return 5;
         }
+        if (n >= 8u) {
+            if (esmc_metal_gemm_mma_q8_0(q8.data(), x.data(), gpu.data(), n, kRows, kCols) != ESMC_OK) return 5;
+            double mma_err = max_diff(ref, gpu);
+            worst_metal = std::max(worst_metal, mma_err);
+            if (mma_err > 5e-4) {
+                std::fprintf(stderr, "FAIL: MMA GEMM Q8_0 N=%zu err=%.3e\n", n, mma_err);
+                return 5;
+            }
+        }
 
         for (size_t p = 0; p < n; ++p) {
             if (esmc_gemv_q4_0_mt(q4.data(), x.data() + p * kCols, ref.data() + p * kRows, kRows, kCols) != ESMC_OK) return 6;
@@ -108,6 +117,15 @@ int test_gemm_batch() {
         if (merr > (has_metal ? 5e-4 : 2e-4)) {
             std::fprintf(stderr, "FAIL: Metal GEMM Q4_0 N=%zu err=%.3e\n", n, merr);
             return 10;
+        }
+        if (n >= 8u) {
+            if (esmc_metal_gemm_mma_q4_0(q4.data(), x.data(), gpu.data(), n, kRows, kCols) != ESMC_OK) return 10;
+            double mma_err = max_diff(ref, gpu);
+            worst_metal = std::max(worst_metal, mma_err);
+            if (mma_err > 5e-4) {
+                std::fprintf(stderr, "FAIL: MMA GEMM Q4_0 N=%zu err=%.3e\n", n, mma_err);
+                return 10;
+            }
         }
 
         for (size_t p = 0; p < n; ++p) {
@@ -127,6 +145,15 @@ int test_gemm_batch() {
             std::fprintf(stderr, "FAIL: Metal GEMM Q4_K N=%zu err=%.3e\n", n, merr);
             return 15;
         }
+        if (n >= 8u) {
+            if (esmc_metal_gemm_mma_q4_k(q4k.data(), x.data(), gpu.data(), n, kRows, kCols) != ESMC_OK) return 15;
+            double mma_err = max_diff(ref, gpu);
+            worst_metal = std::max(worst_metal, mma_err);
+            if (mma_err > 5e-4) {
+                std::fprintf(stderr, "FAIL: MMA GEMM Q4_K N=%zu err=%.3e\n", n, mma_err);
+                return 15;
+            }
+        }
 
         for (size_t p = 0; p < n; ++p) {
             if (esmc_gemv_q6_k_mt(q6k.data(), x.data() + p * kCols, ref.data() + p * kRows, kRows, kCols) != ESMC_OK) return 16;
@@ -144,6 +171,15 @@ int test_gemm_batch() {
         if (merr > (has_metal ? 5e-4 : 2e-4)) {
             std::fprintf(stderr, "FAIL: Metal GEMM Q6_K N=%zu err=%.3e\n", n, merr);
             return 20;
+        }
+        if (n >= 8u) {
+            if (esmc_metal_gemm_mma_q6_k(q6k.data(), x.data(), gpu.data(), n, kRows, kCols) != ESMC_OK) return 20;
+            double mma_err = max_diff(ref, gpu);
+            worst_metal = std::max(worst_metal, mma_err);
+            if (mma_err > 5e-4) {
+                std::fprintf(stderr, "FAIL: MMA GEMM Q6_K N=%zu err=%.3e\n", n, mma_err);
+                return 20;
+            }
         }
     }
 
