@@ -1,0 +1,48 @@
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <string>
+#include <vector>
+
+extern "C" const char* esmc_build_platform(void);
+
+struct TestCase {
+    std::string name;
+    std::function<int()> fn;
+};
+
+static std::vector<TestCase>& registry() {
+    static std::vector<TestCase> cases;
+    return cases;
+}
+
+void register_test(const char* name, std::function<int()> fn) {
+    registry().push_back({name, std::move(fn)});
+}
+
+static int test_build_platform_nonempty() {
+    const char* plat = esmc_build_platform();
+    if (plat == nullptr || std::strlen(plat) == 0) {
+        std::fprintf(stderr, "FAIL: esmc_build_platform returned empty string\n");
+        return 1;
+    }
+    return 0;
+}
+
+int main() {
+    register_test("core/build_platform_nonempty", test_build_platform_nonempty);
+
+    int failed = 0;
+    for (const auto& tc : registry()) {
+        const int rc = tc.fn();
+        if (rc != 0) {
+            std::fprintf(stderr, "[FAIL] %s (rc=%d)\n", tc.name.c_str(), rc);
+            ++failed;
+        } else {
+            std::printf("[PASS] %s\n", tc.name.c_str());
+        }
+    }
+    std::printf("TOTAL: %zu passed=%zu failed=%d\n",
+                registry().size(), registry().size() - static_cast<size_t>(failed), failed);
+    return failed == 0 ? 0 : 1;
+}
