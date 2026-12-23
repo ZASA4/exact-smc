@@ -21,40 +21,40 @@ inline void get_scale_min_k4(int j, const uint8_t* q, uint8_t* d, uint8_t* m) {
 }
 
 inline float q4_k_row_scalar(const esmc_block_q4_K_t* row, const float* x, size_t blocks) {
-    float acc = 0.0f;
+    double acc = 0.0;
     for (size_t b = 0; b < blocks; ++b) {
         const esmc_block_q4_K_t& blk = row[b];
-        const float d = esmc_fp16_to_fp32(blk.d);
-        const float dmin = esmc_fp16_to_fp32(blk.dmin);
+        const double d = static_cast<double>(esmc_fp16_to_fp32(blk.d));
+        const double dmin = static_cast<double>(esmc_fp16_to_fp32(blk.dmin));
         const uint8_t* q = blk.qs;
         const float* xb = x + b * 256u;
         int is = 0;
         for (size_t j = 0; j < 256u; j += 64u) {
             uint8_t sc = 0, m = 0;
             get_scale_min_k4(is, blk.scales, &sc, &m);
-            const float d1 = d * static_cast<float>(sc);
-            const float m1 = dmin * static_cast<float>(m);
+            const double d1 = d * static_cast<double>(sc);
+            const double m1 = dmin * static_cast<double>(m);
             get_scale_min_k4(is + 1, blk.scales, &sc, &m);
-            const float d2 = d * static_cast<float>(sc);
-            const float m2 = dmin * static_cast<float>(m);
+            const double d2 = d * static_cast<double>(sc);
+            const double m2 = dmin * static_cast<double>(m);
             for (size_t l = 0; l < 32u; ++l) {
-                acc += (d1 * static_cast<float>(q[l] & 0x0Fu) - m1) * xb[j + l];
+                acc += (d1 * static_cast<double>(q[l] & 0x0Fu) - m1) * static_cast<double>(xb[j + l]);
             }
             for (size_t l = 0; l < 32u; ++l) {
-                acc += (d2 * static_cast<float>(q[l] >> 4) - m2) * xb[j + 32u + l];
+                acc += (d2 * static_cast<double>(q[l] >> 4) - m2) * static_cast<double>(xb[j + 32u + l]);
             }
             q += 32;
             is += 2;
         }
     }
-    return acc;
+    return static_cast<float>(acc);
 }
 
 inline float q6_k_row_scalar(const esmc_block_q6_K_t* row, const float* x, size_t blocks) {
-    float acc = 0.0f;
+    double acc = 0.0;
     for (size_t b = 0; b < blocks; ++b) {
         const esmc_block_q6_K_t& blk = row[b];
-        const float d = esmc_fp16_to_fp32(blk.d);
+        const double d = static_cast<double>(esmc_fp16_to_fp32(blk.d));
         const uint8_t* ql = blk.ql;
         const uint8_t* qh = blk.qh;
         const int8_t* sc = blk.scales;
@@ -66,24 +66,25 @@ inline float q6_k_row_scalar(const esmc_block_q6_K_t* row, const float* x, size_
                 const int8_t q2 = static_cast<int8_t>((ql[l + 32u] & 0x0Fu) | (((qh[l] >> 2) & 3u) << 4)) - 32;
                 const int8_t q3 = static_cast<int8_t>((ql[l] >> 4) | (((qh[l] >> 4) & 3u) << 4)) - 32;
                 const int8_t q4 = static_cast<int8_t>((ql[l + 32u] >> 4) | (((qh[l] >> 6) & 3u) << 4)) - 32;
-                acc += (d * static_cast<float>(sc[is + 0u]) * static_cast<float>(q1)) * xb[n + l];
-                acc += (d * static_cast<float>(sc[is + 2u]) * static_cast<float>(q2)) * xb[n + l + 32u];
-                acc += (d * static_cast<float>(sc[is + 4u]) * static_cast<float>(q3)) * xb[n + l + 64u];
-                acc += (d * static_cast<float>(sc[is + 6u]) * static_cast<float>(q4)) * xb[n + l + 96u];
+                acc += (d * static_cast<double>(sc[is + 0u]) * static_cast<double>(q1)) * static_cast<double>(xb[n + l]);
+                acc += (d * static_cast<double>(sc[is + 2u]) * static_cast<double>(q2)) * static_cast<double>(xb[n + l + 32u]);
+                acc += (d * static_cast<double>(sc[is + 4u]) * static_cast<double>(q3)) * static_cast<double>(xb[n + l + 64u]);
+                acc += (d * static_cast<double>(sc[is + 6u]) * static_cast<double>(q4)) * static_cast<double>(xb[n + l + 96u]);
             }
             ql += 64;
             qh += 32;
             sc += 8;
         }
     }
-    return acc;
+    return static_cast<float>(acc);
 }
 
 #if defined(__aarch64__)
 inline float q4_k_row_neon(const esmc_block_q4_K_t* row, const float* x, size_t blocks) {
     const uint8x16_t mask_lo = vdupq_n_u8(0x0Fu);
-    float32x4_t acc = vdupq_n_f32(0.0f);
+    double total = 0.0;
     for (size_t b = 0; b < blocks; ++b) {
+        float32x4_t acc = vdupq_n_f32(0.0f);
         const esmc_block_q4_K_t& blk = row[b];
         const float d = esmc_fp16_to_fp32(blk.d);
         const float dmin = esmc_fp16_to_fp32(blk.dmin);
@@ -123,8 +124,9 @@ inline float q4_k_row_neon(const esmc_block_q4_K_t* row, const float* x, size_t 
             q += 32;
             is += 2;
         }
+        total += static_cast<double>(vaddvq_f32(acc));
     }
-    return vaddvq_f32(acc);
+    return static_cast<float>(total);
 }
 
 inline void accum_u8_s32(float32x4_t& acc, float scale, const uint8x16_t raw, const float* x) {
@@ -141,8 +143,9 @@ inline void accum_u8_s32(float32x4_t& acc, float scale, const uint8x16_t raw, co
 inline float q6_k_row_neon(const esmc_block_q6_K_t* row, const float* x, size_t blocks) {
     const uint8x16_t mask_lo = vdupq_n_u8(0x0Fu);
     const uint8x16_t mask_2 = vdupq_n_u8(0x03u);
-    float32x4_t acc = vdupq_n_f32(0.0f);
+    double total = 0.0;
     for (size_t b = 0; b < blocks; ++b) {
+        float32x4_t acc = vdupq_n_f32(0.0f);
         const esmc_block_q6_K_t& blk = row[b];
         const float d = esmc_fp16_to_fp32(blk.d);
         const uint8_t* ql = blk.ql;
@@ -169,8 +172,9 @@ inline float q6_k_row_neon(const esmc_block_q6_K_t* row, const float* x, size_t 
             qh += 32;
             sc += 8;
         }
+        total += static_cast<double>(vaddvq_f32(acc));
     }
-    return vaddvq_f32(acc);
+    return static_cast<float>(total);
 }
 #endif
 

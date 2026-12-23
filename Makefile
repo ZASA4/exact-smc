@@ -78,7 +78,7 @@ $(BUILD):
 	@mkdir -p $(BUILD)
 
 ifneq ($(METAL_OBJ),)
-$(METAL_OBJ): core/metal/metal_gemv.mm | $(BUILD)
+$(METAL_OBJ): core/metal/metal_gemv.mm core/metal/metal_shaders.h | $(BUILD)
 	$(CXX) -x objective-c++ $(REL_FLAGS) -fPIC -fobjc-arc -DESMC_ENABLE_METAL=1 -c $< -o $@
 endif
 

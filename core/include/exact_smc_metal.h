@@ -10,6 +10,15 @@
 extern "C" {
 #endif
 
+typedef struct esmc_metal_ctx_t esmc_metal_ctx_t;
+
+typedef enum esmc_metal_quant_t {
+    ESMC_METAL_Q8_0 = 0,
+    ESMC_METAL_Q4_0 = 1,
+    ESMC_METAL_Q4_K = 2,
+    ESMC_METAL_Q6_K = 3
+} esmc_metal_quant_t;
+
 int esmc_metal_available(void);
 
 esmc_status_t esmc_metal_device_name(char* out_buf, size_t buf_cap);
@@ -27,6 +36,49 @@ esmc_status_t esmc_metal_gemv_q4_0(
     float* y,
     size_t rows,
     size_t cols);
+
+esmc_status_t esmc_metal_gemv_q4_k(
+    const void* weights,
+    const float* x,
+    float* y,
+    size_t rows,
+    size_t cols);
+
+esmc_status_t esmc_metal_gemv_q6_k(
+    const void* weights,
+    const float* x,
+    float* y,
+    size_t rows,
+    size_t cols);
+
+esmc_status_t esmc_metal_ctx_create(
+    esmc_metal_quant_t quant,
+    size_t rows,
+    size_t cols,
+    esmc_metal_ctx_t** out_ctx);
+
+void esmc_metal_ctx_destroy(esmc_metal_ctx_t* ctx);
+
+void* esmc_metal_ctx_weights_ptr(esmc_metal_ctx_t* ctx);
+
+float* esmc_metal_ctx_x_ptr(esmc_metal_ctx_t* ctx);
+
+float* esmc_metal_ctx_y_ptr(esmc_metal_ctx_t* ctx);
+
+esmc_status_t esmc_metal_ctx_dispatch(
+    esmc_metal_ctx_t* ctx,
+    uint32_t repeat_count);
+
+esmc_status_t esmc_metal_bench_gemv(
+    esmc_metal_quant_t quant,
+    const void* weights,
+    const float* x,
+    float* y,
+    size_t rows,
+    size_t cols,
+    uint32_t warmup_iters,
+    uint32_t bench_iters,
+    double* out_gbs);
 
 #ifdef __cplusplus
 }
