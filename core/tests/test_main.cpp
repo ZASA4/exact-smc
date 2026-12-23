@@ -18,6 +18,7 @@ int test_kquants_tok();
 int test_pcec();
 int test_flash_decode();
 int test_gemm_batch();
+int test_twisted_smc();
 
 struct TestCase {
     std::string name;
@@ -57,6 +58,7 @@ int main() {
     register_test("pcec/sha256_merkle_tamper", test_pcec);
     register_test("kv/flash_decode_shared_prefix", test_flash_decode);
     register_test("gemm/batched_multi_particle_parity", test_gemm_batch);
+    register_test("smc/twisted_unbiased_telescoping", test_twisted_smc);
 
     int failed = 0;
     for (const auto& tc : registry()) {

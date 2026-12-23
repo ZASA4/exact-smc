@@ -33,6 +33,7 @@ LIB_SRCS := \
   core/src/thread_pool.cpp \
   core/smc/log_softmax.cpp \
   core/smc/smc_engine.cpp \
+  core/smc/twisted_potential.cpp \
   core/kv/attention_kernel.cpp \
   core/kv/kv_pool.cpp \
   core/kv/radix_paged_kv.cpp \
@@ -67,7 +68,8 @@ TEST_SRCS := \
   core/tests/test_kquants_tok.cpp \
   core/tests/test_pcec.cpp \
   core/tests/test_flash_decode.cpp \
-  core/tests/test_gemm_batch.cpp
+  core/tests/test_gemm_batch.cpp \
+  core/tests/test_twisted_smc.cpp
 
 BENCH_SRCS := \
   core/bench/bench_runner.cpp
