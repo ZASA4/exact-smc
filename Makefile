@@ -36,7 +36,8 @@ TEST_SRCS := \
   core/tests/test_smc_convergence.cpp \
   core/tests/test_kv_cache.cpp
 
-BENCH_SRCS :=
+BENCH_SRCS := \
+  core/bench/bench_runner.cpp
 
 .PHONY: all release san_mem san_thread clean
 
