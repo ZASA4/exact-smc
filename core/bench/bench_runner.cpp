@@ -1,11 +1,8 @@
 #include "bench_helpers.hpp"
-#include "bench_phase3.hpp"
-#include "bench_phase5.hpp"
+#include "bench_json.hpp"
 #include "exact_smc_abi.h"
 
 #include <chrono>
-#include <fstream>
-#include <iomanip>
 #include <vector>
 
 namespace {
@@ -58,46 +55,12 @@ int main(int argc, char** argv) {
 
     const bench::Phase3Metrics p3 = bench::measure_phase3();
     const bench::Phase5Metrics p5 = bench::measure_phase5();
-    const double mem_gb = static_cast<double>(caps.unified_mem_bytes) / (1024.0 * 1024.0 * 1024.0);
+    const bench::Phase6Metrics p6 = bench::measure_phase6();
 
-    std::ofstream out(out_path);
-    if (!out.is_open()) return 1;
-    out << std::fixed << std::setprecision(6)
-        << "{\n"
-        << "  \"tvd_local_masking\": " << p5.tvd_local_masking << ",\n"
-        << "  \"tvd_exact_smc_n16\": " << p5.tvd_exact_smc_n16 << ",\n"
-        << "  \"tvd_twisted_smc_n16\": " << p5.tvd_twisted_smc_n16 << ",\n"
-        << "  \"tvd_exact_smc_n64\": " << p5.tvd_exact_smc_n64 << ",\n"
-        << "  \"tvd_twisted_smc_n64\": " << p5.tvd_twisted_smc_n64 << ",\n"
-        << "  \"tvd_exact_smc_n1024\": " << p5.tvd_exact_smc_n1024 << ",\n"
-        << "  \"metal_available\": " << (p3.metal_available ? "true" : "false") << ",\n"
-        << "  \"metal_device\": \"" << p3.metal_device << "\",\n"
-        << "  \"metal_q4_0_gemv_gbs\": " << p3.metal_q4_0_gbs << ",\n"
-        << "  \"metal_q8_0_gemv_gbs\": " << p3.metal_q8_0_gbs << ",\n"
-        << "  \"metal_q4_k_gemv_gbs\": " << p3.metal_q4_k_gbs << ",\n"
-        << "  \"metal_q6_k_gemv_gbs\": " << p3.metal_q6_k_gbs << ",\n"
-        << "  \"metal_gemm_16p_q4_k_effective_gbs\": " << p5.metal_gemm_16p_q4_k_effective_gbs << ",\n"
-        << "  \"cpu_gemm_16p_q4_k_speedup_vs_seq\": " << p5.cpu_gemm_16p_q4_k_speedup_vs_seq << ",\n"
-        << "  \"gemm_max_abs_err\": " << std::scientific << p5.gemm_max_abs_err << std::fixed << ",\n"
-        << "  \"flash_decode_32p_speedup\": " << p5.flash_decode_32p_speedup << ",\n"
-        << "  \"flash_tiled_gflops\": " << p5.flash_tiled_gflops << ",\n"
-        << "  \"flash_metal_gflops\": " << p5.flash_metal_gflops << ",\n"
-        << "  \"flash_prefix_page_read_reduction_pct\": " << p5.flash_prefix_page_read_reduction_pct << ",\n"
-        << "  \"flash_max_abs_err\": " << std::scientific << p5.flash_max_abs_err << std::fixed << ",\n"
-        << "  \"batched_model_16p_speedup_vs_seq\": " << p5.batched_model_16p_speedup_vs_seq << ",\n"
-        << "  \"batched_model_max_abs_err\": " << std::scientific << p5.batched_model_max_abs_err << std::fixed << ",\n"
-        << "  \"semantic_o1_fork_ns\": " << sem_fork_ns << ",\n"
-        << "  \"semantic_128k_mask_p50_us\": " << sem_mask_us << ",\n"
-        << "  \"semantic_adversarial_violation_rate\": " << sem_viol << ",\n"
-        << "  \"kv_resample_32_particles_us\": " << kv_us << ",\n"
-        << "  \"kv_zero_copy_bytes_copied\": " << zc_bytes << ",\n"
-        << "  \"pcec_verify_latency_us\": " << p3.pcec_verify_latency_us << ",\n"
-        << "  \"pcec_tamper_detection_rate\": " << p3.pcec_tamper_detection_rate << ",\n"
-        << "  \"lyapunov_10k_steps_max_norm\": " << lyap_max << ",\n"
-        << "  \"lyapunov_bounded\": " << (lyap_ok ? "true" : "false") << ",\n"
-        << "  \"hw_arch\": \"" << caps.arch_name << "\",\n"
-        << "  \"neon_enabled\": " << (caps.has_neon ? "true" : "false") << ",\n"
-        << "  \"unified_mem_gb\": " << std::setprecision(2) << mem_gb << "\n"
-        << "}\n";
-    return 0;
+    return bench::write_bench_json(
+               out_path, caps, p3, p5, p6,
+               sem_fork_ns, sem_mask_us, sem_viol,
+               kv_us, zc_bytes, lyap_max, lyap_ok)
+               ? 0
+               : 1;
 }

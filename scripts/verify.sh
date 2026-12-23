@@ -75,6 +75,12 @@ assert d.get("flash_prefix_page_read_reduction_pct", 0.0) >= 90.0, f"flash reduc
 assert d.get("gemm_max_abs_err", 1.0) <= 5e-4, f"gemm err > 5e-4: {d}"
 assert d.get("batched_model_max_abs_err", 1.0) <= 2e-4, f"batched model err > 2e-4: {d}"
 assert d.get("tvd_twisted_smc_n64", 1.0) < d.get("tvd_exact_smc_n64", 0.0), f"twisted n64 not better: {d}"
+assert d.get("tvd_speculative_smc_n256", 1.0) < 0.015, f"speculative tvd >= 0.015: {d}"
+assert d.get("speculative_tokens_per_step", 0.0) >= 2.5, f"speculative tps < 2.5: {d}"
+assert d.get("kv_q8_compression_ratio", 0.0) >= 3.5, f"kv q8 ratio < 3.5: {d}"
+assert d.get("kv_q4_compression_ratio", 0.0) >= 6.0, f"kv q4 ratio < 6.0: {d}"
+assert d.get("grammar_adversarial_violation_rate") == 0.0, f"grammar violation > 0: {d}"
+assert d.get("diff_fuzz_cases_passed") == 5000, f"diff fuzz < 5000: {d}"
 print("G8 PASS:", json.dumps(d))
 '
 else

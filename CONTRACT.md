@@ -1,33 +1,36 @@
 # exact-smc Engineering Contract (v1.0.0)
 
 ## Scope
-`exact-smc` is a zero-dependency C++20/POSIX/Apple-Silicon inference engine and Python 3.12 `ctypes` runtime unifying Exact & Lookahead-Twisted SMC, an `O(1)` Persistent Semantic Verifier, a zero-copy `mmap` GGUF v3 parser (`F32`/`F16`/`Q8_0`/`Q4_0`/`Q4_K`/`Q6_K`), a native GGUF BPE/SentencePiece tokenizer, multi-core NEON/SDOT & Apple Metal GPU GEMV + Batched Multi-Particle GEMM backends, 4-particle register-tiled NEON & Metal GPU Shared-Prefix FlashDecoding over a Zero-Copy Radix-Paged KV-Cache, a mixed-quant (`Q4_K_M`) batched Transformer decoder, a Lyapunov-stable dual-tier memory state, and FIPS SHA-256 Merkle-DAG PCEC certificates.
+`exact-smc` is a zero-dependency C++20/POSIX/Apple-Silicon inference engine and Python 3.12 `ctypes` runtime unifying Exact, Lookahead-Twisted, and Lossless Speculative SMC, an `O(1)` Persistent Semantic Automaton + Incremental EBNF/CFG Parser Compiler, a zero-copy `mmap` GGUF v3 parser (`F32`/`F16`/`Q4_0`/`Q5_0`/`Q8_0`/`Q4_K`/`Q5_K`/`Q6_K`), a native BPE/SentencePiece tokenizer, register-lean Apple Metal GPU GEMV, Fused QKV/SwiGLU, `simdgroup_float8x8` Batched GEMM, Split-K GPU FlashDecoding, Single-CommandBuffer Metal-Resident Layer Decode, `Q8_0`/`Q4_0` Radix-Paged KV-Cache with FP32 Attention Sinks, a Lyapunov-stable dual-tier fast-weight state, and FIPS SHA-256 Merkle-DAG PCEC certificates (including SSE streaming receipts).
 
 ## Mathematical & Systems Invariants
-1. **Unbiased Exact & Lookahead-Twisted SMC**: Untwisted SMC updates `log w_t = log w_{t-1} + log Z_t`. Lookahead-twisted SMC updates `log w_t = log w_{t-1} + log Z_t + log psi_t - log psi_{t-1}` with terminal un-twisting `log w_T -= log psi_T` (telescoping identity `<= 1e-12` in FP64). Adaptive ESS threshold + low-variance stratified resampling yields `0` `NaN`/`Inf` across dead ends.
-2. **Semantic Soundness & `O(1)` Forking**: Persistent lexical scope/capability nodes use atomic refcounts (`g_live_nodes == 0` at teardown). Incremental 64-bit vocab bitmasks enforce `0.0` adversarial violation rate across NEON and scalar paths.
-3. **Zero-Copy GGUF v3, NEON/SDOT & Batched Quantized GEMM**: `mmap` reader validates magic, version 3, alignment, bounds, and overflows across `F32`/`F16`/`Q8_0`/`Q4_0`/`Q4_K`/`Q6_K`. Batched multi-particle GEMM reads each quantized weight block once for `N` particles (`<= 2e-4` CPU error, `<= 5e-4` Metal error vs sequential GEMV).
-4. **Apple Metal Unified-Memory Backend**: Threadgroup-SRAM-tiled (`sx[2048]`), 8-row/TG, `simd_sum`-reduced MSL kernels with wide coalesced loads (`ushort`/`uint4`) run on `MTLResourceStorageModeShared`. Sanitizers and Linux fall back cleanly to multi-core CPU (`metal_available = false`).
-5. **Shared-Prefix FlashDecoding & Mixed-Quant Transformer**: 64-byte aligned Radix-Paged KV-Cache remaps pointers only (`0` bytes copied). 4-particle register-tiled NEON & Metal SRAM FlashDecoding achieve `>= 90%` prefix page read reduction (`<= 1e-5` CPU, `<= 2e-4` Metal). `esmc_model_decode_batch` executes mixed `Q4_K`/`Q6_K`/`Q8_0`/`F32` layers (`<= 2e-4` vs sequential).
-6. **Lyapunov-Stable Fast-Weight State**: Tier-1 symbolic map + Tier-2 contractive delta rule `S_t = alpha * S_{t-1} * (I - beta * k_hat * k_hat^T) + beta * v * k_hat^T` (`alpha in (0, 1)`, `beta in (0, 2)`, `||k_hat||_2 == 1`) stays bounded over `>= 10,000` steps.
-7. **PCEC Cryptographic Auditability & Hardened Server**: FIPS 180-4 SHA-256 + RFC 2104 HMAC-SHA256 Merkle-DAG binds 6 execution leaves with `100%` 1-bit tamper detection (`< 500 us`). Local HTTP server enforces `413` body limits, `400` schema guards, zero stacktrace leaks, and 16-client concurrent PCEC verification.
+1. **Unbiased Exact, Twisted & Speculative SMC**: Untwisted SMC updates `log w_t = log w_{t-1} + log Z_t`. Twisted SMC adds `log psi_t - log psi_{t-1}` with terminal un-twisting (`3.55e-15` FP64). Speculative ExactSMC accepts `x_j` with `min(1, p_j/q_j)` and draws residual `norm(max(0, p_r - q_r))` on rejection, preserving exact constrained posterior (`TVD < 0.015`, `>= 2.5` accepted/step, `0` `NaN`/`Inf`).
+2. **Incremental EBNF/CFG & `O(1)` Forking**: Compiles declarative EBNF (literals, char classes, alternation, grouping, `*`/`+`/`?`, non-terminals, `@tool`/`@ident`) into immutable shared Earley columns with `esmc_env_t` scope checks and SIMD vocab bitmasks (`0.0` violations across `2,000` adversarial rollouts).
+3. **Zero-Copy GGUF v3 & 8-Format Quantization**: `mmap` reader validates magic, version 3, alignment, bounds, and overflows across `F32`/`F16`/`Q4_0`/`Q5_0`/`Q8_0`/`Q4_K`/`Q5_K`/`Q6_K`. Differential fuzzing passes `5,000/5,000` cases under Release, ASan+UBSan, and TSan.
+4. **Apple Metal Roofline, MMA & Resident Decode**: 2-simdgroup direct coalesced GEMV eliminates TG SRAM barriers; Fused QKV/SwiGLU read `x` once; `simdgroup_float8x8` Batched GEMM (`N=8..32`) uses hardware matrix units (`<= 5e-4` err); single `MTLCommandBuffer` resident decode eliminates intermediate CPU-GPU sync stalls. Sanitizers and Linux fall back cleanly to CPU (`metal_available = false`).
+5. **Quantized Radix-Paged KV + Split-K FlashDecoding**: `Q8_0` (`>= 3.5x`) and `Q4_0` (`>= 6.0x`) pages pin the first `S_sink` tokens in lossless FP32 (`cos >= 0.999` Q8_0, `>= 0.99` Q4_0, `0` bytes copied on fork/resampling). Split-K Metal FlashDecoding partitions shared prefixes across parallel threadgroups (`>= 90%` page read reduction, `<= 2e-4` err).
+6. **Lyapunov-Stable Fast-Weight State**: Contractive delta rule stays bounded over `>= 10,000` steps.
+7. **PCEC Cryptographic Auditability & SSE Server**: FIPS 180-4 SHA-256 + HMAC-SHA256 Merkle-DAG (`100%` 1-bit tamper detection). `/v1/chat/completions` supports `"stream": true` emitting `text/event-stream` chunks and signed `event: pcec_receipt` frames.
 
 ## 8-Gate Verification (`./scripts/verify.sh`)
 - `G1`: Every `*.h`, `*.hpp`, `*.cpp`, `*.mm`, `*.py` under `core/` and `runtime/` is `<= 300` lines.
 - `G2`: Zero matches for forbidden marker tokens in `core/` and `runtime/`.
 - `G3`: Clean release build under `-std=c++20 -Wall -Wextra -Werror -O3 -pthread` (Metal Obj-C++ on macOS release only).
-- `G4`: AddressSanitizer + UndefinedBehaviorSanitizer (`test_suite_asan`, 16/16 suites, 0 leaks, 0 UB).
-- `G5`: ThreadSanitizer (`test_suite_tsan`, 16/16 suites, 0 data races).
-- `G6`: Release test suite (`build/test_suite`, 16/16 suites including Metal GPU parity).
-- `G7`: Python `pytest` suite (`runtime/tests`, 21/21 tests including Twisted SMC & 16-client server stress).
-- `G8`: Live hardware benchmark emission (`benchmarks/latest.json`) enforcing zero-copy, zero violations, bounded Lyapunov norm, `>= 90%` FlashDecoding reduction, GEMM/model parity, and Twisted TVD improvement.
+- `G4`: `ASan` + `UBSan` (`test_suite_asan`, `21/21` suites, `0` leaks, `0` UB).
+- `G5`: `TSan` (`test_suite_tsan`, `21/21` suites, `0` data races).
+- `G6`: Release test suite (`build/test_suite`, `21/21` suites including Metal GPU parity & `5,000`-case fuzz).
+- `G7`: Python `pytest` suite (`runtime/tests`, `25/25` tests including QuantKV, SpecSMC, EBNF, SSE PCEC).
+- `G8`: Live hardware benchmark emission (`benchmarks/latest.json`) enforcing zero-copy, zero violations, bounded Lyapunov norm, `>= 90%` FlashDecoding reduction, GEMM/model parity, Twisted TVD, Speculative TVD/acceptance, QuantKV ratios, and `5,000` fuzz cases.
 
-## Phase 5 Highlights (`Apple M3 Pro`, `arm64-apple`, 18.00 GB Unified Memory)
-- **Metal GEMV**: `80.42 GB/s` (`Q4_0`), `74.32 GB/s` (`Q6_K`), `65.20 GB/s` (`Q4_K`), `52.53 GB/s` (`Q8_0`).
-- **Batched Multi-Particle `Q4_K` GEMM (`N=16`)**: `74.05 GB/s` effective Metal, `3.10x` CPU speedup (`err=9.92e-05`).
-- **Shared-Prefix FlashDecoding (`N=32`, GQA `8:2`)**: `146.96 GFLOPS` CPU NEON, `40.79 GFLOPS` Metal, `3.04x` speedup, `93.85%` page reduction.
-- **Mixed-Quant `Q4_K_M` Transformer (`N=16`)**: `6.76x` batched vs sequential speedup (`err=8.11e-06`).
-- **Lookahead-Twisted SMC (trap chain)**: `N=16` TVD `0.1085 -> 0.0111`; `N=64` TVD `0.0325 -> 0.0026` (vs `0.7382` local mask).
+## Phase 6 Highlights (`Apple M3 Pro`, `arm64-apple`, 18.00 GB Unified Memory)
+- **Apple `simdgroup_float8x8` Batched `Q4_K` GEMM (`N=16`)**: `209.04 GB/s` effective (`err=9.92e-05`).
+- **Metal-Resident Single-CmdBuf Layer Decode**: `8.25x` speedup vs CPU (`err=3.6e-07`).
+- **Metal GEMV & Fused SwiGLU**: `157.9 GB/s` warm `Q6_K`, `89.33 GB/s` `Q8_0` (`59.55%` roofline in cold-burst runner), `70.36 GB/s` Fused SwiGLU.
+- **Split-K FlashDecoding (`N=32`, GQA `8:2`)**: `146.40 GFLOPS` CPU NEON, `52.86 GFLOPS` Metal Split-K, `93.85%` page reduction.
+- **Quantized KV-Cache + FP32 Sinks**: `3.61x` (`Q8_0`, `cos=1.000000`), `6.49x` (`Q4_0`), `0` bytes copied.
+- **Lossless Speculative ExactSMC (`K=4`)**: `TVD=0.002689`, `3.80` accepted tokens/step.
+- **Incremental EBNF/CFG Engine**: `21.58 us` 128K mask (`p50`), `0.0` violations (`2,000/2,000` adversarial).
+- **Differential Fuzzing**: `5,000/5,000` passed across Release, ASan+UBSan, and TSan.
 
 ## Discipline
 - Version strictly locked at `v1.0.0`. C++20 STL + OS/Apple native APIs only; Python 3.12 stdlib + `pytest` only.
