@@ -20,6 +20,7 @@ int test_pcec();
 int test_flash_decode();
 int test_gemm_batch();
 int test_twisted_smc();
+int test_speculative_smc();
 int test_batched_model();
 
 struct TestCase {
@@ -62,6 +63,7 @@ int main() {
     register_test("kv/flash_decode_shared_prefix", test_flash_decode);
     register_test("gemm/batched_multi_particle_parity", test_gemm_batch);
     register_test("smc/twisted_unbiased_telescoping", test_twisted_smc);
+    register_test("smc/speculative_exact_rejection", test_speculative_smc);
     register_test("model/batched_q4_k_m_decode", test_batched_model);
 
     int failed = 0;
