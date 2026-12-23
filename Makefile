@@ -25,12 +25,16 @@ LIB_SRCS := \
   core/src/build_info.cpp \
   core/src/hw_caps.cpp \
   core/smc/log_softmax.cpp \
-  core/smc/smc_engine.cpp
+  core/smc/smc_engine.cpp \
+  core/kv/attention_kernel.cpp \
+  core/kv/kv_pool.cpp \
+  core/kv/radix_paged_kv.cpp
 
 TEST_SRCS := \
   core/tests/test_main.cpp \
   core/tests/test_abi.cpp \
-  core/tests/test_smc_convergence.cpp
+  core/tests/test_smc_convergence.cpp \
+  core/tests/test_kv_cache.cpp
 
 BENCH_SRCS :=
 
