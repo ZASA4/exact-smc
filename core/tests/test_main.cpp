@@ -8,6 +8,7 @@ extern "C" const char* esmc_build_platform(void);
 int test_abi_introspection();
 int test_smc_convergence();
 int test_kv_cache();
+int test_kv_quant();
 int test_semantic();
 int test_gguf();
 int test_transformer();
@@ -49,6 +50,7 @@ int main() {
     register_test("abi/introspection_multithreaded", test_abi_introspection);
     register_test("smc/convergence_and_stability", test_smc_convergence);
     register_test("kv/zero_copy_cow_and_simd", test_kv_cache);
+    register_test("kv/quant_paged_attention_sinks", test_kv_quant);
     register_test("semantic/env_bitmask_and_soundness", test_semantic);
     register_test("gguf/mmap_fuzz_and_quant_gemv", test_gguf);
     register_test("model/quant_transformer_kv_parity", test_transformer);
