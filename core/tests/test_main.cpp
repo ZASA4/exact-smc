@@ -24,6 +24,7 @@ int test_twisted_smc();
 int test_speculative_smc();
 int test_batched_model();
 int test_extra_quants_resident();
+int test_diff_fuzz();
 
 struct TestCase {
     std::string name;
@@ -69,6 +70,7 @@ int main() {
     register_test("smc/speculative_exact_rejection", test_speculative_smc);
     register_test("model/batched_q4_k_m_decode", test_batched_model);
     register_test("gguf_metal/extra_quants_resident_1cmdbuf", test_extra_quants_resident);
+    register_test("formal/diff_fuzz_5000_cases", test_diff_fuzz);
 
     int failed = 0;
     for (const auto& tc : registry()) {

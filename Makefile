@@ -80,10 +80,12 @@ TEST_SRCS := \
   core/tests/test_twisted_smc.cpp \
   core/tests/test_speculative_smc.cpp \
   core/tests/test_batched_model.cpp \
-  core/tests/test_extra_quants_resident.cpp
+  core/tests/test_extra_quants_resident.cpp \
+  core/tests/test_diff_fuzz.cpp
 
 BENCH_SRCS := \
-  core/bench/bench_runner.cpp
+  core/bench/bench_runner.cpp \
+  core/bench/roofline.cpp
 
 .PHONY: all release san_mem san_thread clean
 
