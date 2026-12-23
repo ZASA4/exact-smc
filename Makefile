@@ -42,6 +42,8 @@ LIB_SRCS := \
   core/kv/flash_decode.cpp \
   core/semantic/persistent_env.cpp \
   core/semantic/typed_automaton.cpp \
+  core/semantic/ebnf_compiler.cpp \
+  core/semantic/grammar_runtime.cpp \
   core/gguf/gguf_parser.cpp \
   core/gguf/gguf_mmap.cpp \
   core/gguf/quant_gemv.cpp \
@@ -64,6 +66,7 @@ TEST_SRCS := \
   core/tests/test_kv_cache.cpp \
   core/tests/test_kv_quant.cpp \
   core/tests/test_semantic.cpp \
+  core/tests/test_grammar.cpp \
   core/tests/test_gguf.cpp \
   core/tests/test_transformer.cpp \
   core/tests/test_memory.cpp \

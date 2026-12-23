@@ -10,6 +10,7 @@ int test_smc_convergence();
 int test_kv_cache();
 int test_kv_quant();
 int test_semantic();
+int test_grammar();
 int test_gguf();
 int test_transformer();
 int test_memory();
@@ -53,6 +54,7 @@ int main() {
     register_test("kv/zero_copy_cow_and_simd", test_kv_cache);
     register_test("kv/quant_paged_attention_sinks", test_kv_quant);
     register_test("semantic/env_bitmask_and_soundness", test_semantic);
+    register_test("semantic/ebnf_cfg_incremental", test_grammar);
     register_test("gguf/mmap_fuzz_and_quant_gemv", test_gguf);
     register_test("model/quant_transformer_kv_parity", test_transformer);
     register_test("memory/lyapunov_10k_stability", test_memory);
