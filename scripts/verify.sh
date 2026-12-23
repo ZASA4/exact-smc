@@ -70,6 +70,8 @@ with open("benchmarks/latest.json") as f:
 assert d.get("kv_zero_copy_bytes_copied") == 0, f"expected 0 bytes copied, got {d}"
 assert d.get("semantic_adversarial_violation_rate") == 0.0, f"semantic violation > 0: {d}"
 assert d.get("lyapunov_bounded") is True, f"lyapunov unbounded: {d}"
+assert d.get("pcec_tamper_detection_rate") == 1.0, f"pcec tamper < 1.0: {d}"
+assert d.get("flash_prefix_page_read_reduction_pct", 0.0) >= 85.0, f"flash reduction < 85%: {d}"
 print("G8 PASS:", json.dumps(d))
 '
 else

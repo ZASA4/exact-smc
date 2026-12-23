@@ -25,6 +25,8 @@ struct Phase3Metrics {
     std::string metal_device = "none";
     double metal_q8_0_gbs = 0.0;
     double metal_q4_0_gbs = 0.0;
+    double metal_q4_k_gbs = 0.0;
+    double metal_q6_k_gbs = 0.0;
     double metal_cpu_max_abs_err = 0.0;
     double pcec_verify_latency_us = 0.0;
     double pcec_tamper_detection_rate = 0.0;
@@ -107,25 +109,23 @@ inline Phase3Metrics measure_phase3() {
         m.metal_device = dname;
     }
     if (m.metal_available) {
-        esmc_gemv_q8_0_mt(q8.data(), x.data(), y_mt.data(), kRows, kCols);
-        esmc_metal_gemv_q8_0(q8.data(), x.data(), y_gpu.data(), kRows, kCols);
         double merr = 0.0;
+        esmc_gemv_q8_0_mt(q8.data(), x.data(), y_mt.data(), kRows, kCols);
+        esmc_metal_bench_gemv(ESMC_METAL_Q8_0, q8.data(), x.data(), y_gpu.data(), kRows, kCols, 4u, 20u, &m.metal_q8_0_gbs);
         for (size_t r = 0; r < kRows; ++r) merr = std::max(merr, std::fabs(static_cast<double>(y_mt[r] - y_gpu[r])));
-
-        t0 = std::chrono::steady_clock::now();
-        for (int i = 0; i < kIters; ++i) esmc_metal_gemv_q8_0(q8.data(), x.data(), y_gpu.data(), kRows, kCols);
-        t1 = std::chrono::steady_clock::now();
-        m.metal_q8_0_gbs = (static_cast<double>(q8.size()) * kIters) / std::chrono::duration<double>(t1 - t0).count() / 1e9;
 
         esmc_gemv_q4_0_mt(q4.data(), x.data(), y_mt.data(), kRows, kCols);
-        esmc_metal_gemv_q4_0(q4.data(), x.data(), y_gpu.data(), kRows, kCols);
+        esmc_metal_bench_gemv(ESMC_METAL_Q4_0, q4.data(), x.data(), y_gpu.data(), kRows, kCols, 4u, 20u, &m.metal_q4_0_gbs);
+        for (size_t r = 0; r < kRows; ++r) merr = std::max(merr, std::fabs(static_cast<double>(y_mt[r] - y_gpu[r])));
+
+        esmc_gemv_q4_k_mt(q4k.data(), x.data(), y_mt.data(), kRows, kCols);
+        esmc_metal_bench_gemv(ESMC_METAL_Q4_K, q4k.data(), x.data(), y_gpu.data(), kRows, kCols, 4u, 20u, &m.metal_q4_k_gbs);
+        for (size_t r = 0; r < kRows; ++r) merr = std::max(merr, std::fabs(static_cast<double>(y_mt[r] - y_gpu[r])));
+
+        esmc_gemv_q6_k_mt(q6k.data(), x.data(), y_mt.data(), kRows, kCols);
+        esmc_metal_bench_gemv(ESMC_METAL_Q6_K, q6k.data(), x.data(), y_gpu.data(), kRows, kCols, 4u, 20u, &m.metal_q6_k_gbs);
         for (size_t r = 0; r < kRows; ++r) merr = std::max(merr, std::fabs(static_cast<double>(y_mt[r] - y_gpu[r])));
         m.metal_cpu_max_abs_err = merr;
-
-        t0 = std::chrono::steady_clock::now();
-        for (int i = 0; i < kIters; ++i) esmc_metal_gemv_q4_0(q4.data(), x.data(), y_gpu.data(), kRows, kCols);
-        t1 = std::chrono::steady_clock::now();
-        m.metal_q4_0_gbs = (static_cast<double>(q4.size()) * kIters) / std::chrono::duration<double>(t1 - t0).count() / 1e9;
     }
 
     uint8_t leaves[6][32];

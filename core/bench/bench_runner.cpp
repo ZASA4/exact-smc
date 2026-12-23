@@ -1,5 +1,6 @@
 #include "bench_helpers.hpp"
 #include "bench_phase3.hpp"
+#include "bench_phase4.hpp"
 #include "exact_smc_abi.h"
 #include "exact_smc_engine.h"
 
@@ -132,6 +133,7 @@ int main(int argc, char** argv) {
     bool lyap_ok = false;
     bench::measure_lyapunov(&lyap_max, &lyap_ok);
     const bench::Phase3Metrics p3 = bench::measure_phase3();
+    const bench::FlashBenchMetrics p4 = bench::measure_flash_decode();
 
     const double mem_gb = static_cast<double>(caps.unified_mem_bytes) / (1024.0 * 1024.0 * 1024.0);
     std::ofstream out(out_path);
@@ -156,7 +158,12 @@ int main(int argc, char** argv) {
         << "  \"metal_device\": \"" << p3.metal_device << "\",\n"
         << "  \"metal_q8_0_gemv_gbs\": " << p3.metal_q8_0_gbs << ",\n"
         << "  \"metal_q4_0_gemv_gbs\": " << p3.metal_q4_0_gbs << ",\n"
+        << "  \"metal_q4_k_gemv_gbs\": " << p3.metal_q4_k_gbs << ",\n"
+        << "  \"metal_q6_k_gemv_gbs\": " << p3.metal_q6_k_gbs << ",\n"
         << "  \"metal_cpu_max_abs_err\": " << std::scientific << p3.metal_cpu_max_abs_err << std::fixed << ",\n"
+        << "  \"flash_decode_32p_speedup\": " << p4.flash_decode_32p_speedup << ",\n"
+        << "  \"flash_prefix_page_read_reduction_pct\": " << p4.flash_prefix_page_read_reduction_pct << ",\n"
+        << "  \"flash_max_abs_err\": " << std::scientific << p4.flash_max_abs_err << std::fixed << ",\n"
         << "  \"pcec_verify_latency_us\": " << p3.pcec_verify_latency_us << ",\n"
         << "  \"pcec_tamper_detection_rate\": " << p3.pcec_tamper_detection_rate << ",\n"
         << "  \"kv_resample_32_particles_us\": " << kv_us << ",\n"
