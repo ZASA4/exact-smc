@@ -1,4 +1,4 @@
-"""Zero-dependency CLI for GGUF inspection, self-tests, PCEC verification, and local discovery."""
+"""Zero-dependency CLI for GGUF inspection, self-tests, evals, PCEC, and HTTP serving."""
 
 from __future__ import annotations
 
@@ -9,10 +9,12 @@ import sys
 from pathlib import Path
 
 from .abi import abi_version, query_hw_caps
+from .eval_runner import run_all_evals
 from .gguf import GgufFile
 from .memory import LyapunovFastState
 from .metal import metal_available, metal_device_name
 from .pcec import load_pcec, verify_pcec
+from .server import serve_forever
 from .smc import ExactSMCEngine
 
 _GGUF_MAGIC = 0x46554747
@@ -89,6 +91,10 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument("--self-test", action="store_true", help="Run native ABI self-test")
     group.add_argument("--verify-cert", type=str, help="Verify a PCEC JSON certificate")
     group.add_argument("--probe-local-gguf", action="store_true", help="List local GGUF model files")
+    group.add_argument("--run-evals", action="store_true", help="Run 3-domain semantic eval harness")
+    group.add_argument("--serve", action="store_true", help="Run OpenAI-compatible HTTP server")
+    parser.add_argument("--host", type=str, default="127.0.0.1", help="Bind host for --serve")
+    parser.add_argument("--port", type=int, default=8080, help="Bind port for --serve")
     args = parser.parse_args(argv)
     if args.inspect_gguf:
         print(json.dumps(inspect_gguf(args.inspect_gguf), indent=2))
@@ -100,6 +106,12 @@ def main(argv: list[str] | None = None) -> int:
         ok = verify_pcec(load_pcec(args.verify_cert))
         print(json.dumps({"valid": ok}, indent=2))
         return 0 if ok else 1
+    if args.run_evals:
+        print(json.dumps(run_all_evals(), indent=2))
+        return 0
+    if args.serve:
+        serve_forever(host=args.host, port=args.port)
+        return 0
     print(json.dumps(run_self_test(), indent=2))
     return 0
 
