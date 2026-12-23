@@ -28,13 +28,16 @@ LIB_SRCS := \
   core/smc/smc_engine.cpp \
   core/kv/attention_kernel.cpp \
   core/kv/kv_pool.cpp \
-  core/kv/radix_paged_kv.cpp
+  core/kv/radix_paged_kv.cpp \
+  core/semantic/persistent_env.cpp \
+  core/semantic/typed_automaton.cpp
 
 TEST_SRCS := \
   core/tests/test_main.cpp \
   core/tests/test_abi.cpp \
   core/tests/test_smc_convergence.cpp \
-  core/tests/test_kv_cache.cpp
+  core/tests/test_kv_cache.cpp \
+  core/tests/test_semantic.cpp
 
 BENCH_SRCS := \
   core/bench/bench_runner.cpp
