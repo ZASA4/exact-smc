@@ -15,6 +15,7 @@ int test_memory();
 int test_gemv_mt();
 int test_metal();
 int test_kquants_tok();
+int test_pcec();
 
 struct TestCase {
     std::string name;
@@ -51,6 +52,7 @@ int main() {
     register_test("gguf/gemv_mt_neon_parity", test_gemv_mt);
     register_test("metal/unified_memory_gemv_parity", test_metal);
     register_test("gguf/kquants_and_tokenizer", test_kquants_tok);
+    register_test("pcec/sha256_merkle_tamper", test_pcec);
 
     int failed = 0;
     for (const auto& tc : registry()) {

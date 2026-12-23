@@ -46,7 +46,8 @@ LIB_SRCS := \
   core/gguf/gguf_tokenizer.cpp \
   core/model/transformer_ops.cpp \
   core/model/gguf_transformer.cpp \
-  core/memory/lyapunov_fast_state.cpp
+  core/memory/lyapunov_fast_state.cpp \
+  core/pcec/sha256_merkle.cpp
 
 SAN_SRCS := $(LIB_SRCS) core/metal/metal_fallback.cpp
 
@@ -61,7 +62,8 @@ TEST_SRCS := \
   core/tests/test_memory.cpp \
   core/tests/test_gemv_mt.cpp \
   core/tests/test_metal.cpp \
-  core/tests/test_kquants_tok.cpp
+  core/tests/test_kquants_tok.cpp \
+  core/tests/test_pcec.cpp
 
 BENCH_SRCS := \
   core/bench/bench_runner.cpp
