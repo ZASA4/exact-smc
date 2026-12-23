@@ -11,6 +11,7 @@ int test_kv_cache();
 int test_semantic();
 int test_gguf();
 int test_transformer();
+int test_memory();
 
 struct TestCase {
     std::string name;
@@ -43,6 +44,7 @@ int main() {
     register_test("semantic/env_bitmask_and_soundness", test_semantic);
     register_test("gguf/mmap_fuzz_and_quant_gemv", test_gguf);
     register_test("model/quant_transformer_kv_parity", test_transformer);
+    register_test("memory/lyapunov_10k_stability", test_memory);
 
     int failed = 0;
     for (const auto& tc : registry()) {
