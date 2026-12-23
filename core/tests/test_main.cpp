@@ -17,6 +17,7 @@ int test_metal();
 int test_kquants_tok();
 int test_pcec();
 int test_flash_decode();
+int test_gemm_batch();
 
 struct TestCase {
     std::string name;
@@ -55,6 +56,7 @@ int main() {
     register_test("gguf/kquants_and_tokenizer", test_kquants_tok);
     register_test("pcec/sha256_merkle_tamper", test_pcec);
     register_test("kv/flash_decode_shared_prefix", test_flash_decode);
+    register_test("gemm/batched_multi_particle_parity", test_gemm_batch);
 
     int failed = 0;
     for (const auto& tc : registry()) {

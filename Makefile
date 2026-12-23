@@ -13,7 +13,7 @@ ifeq ($(UNAME_S),Darwin)
   LIB_EXT     := dylib
   SHARED_FLAG := -dynamiclib -install_name @rpath/libexact_smc.dylib
   RPATH_FLAG  := -Wl,-rpath,@executable_path
-  METAL_OBJ   := $(BUILD)/metal_gemv.o
+  METAL_OBJ   := $(BUILD)/metal_gemv.o $(BUILD)/metal_gemm.o
   METAL_LINK  := $(METAL_OBJ) -framework Metal -framework Foundation
   REL_METAL_SRC :=
 else
@@ -43,6 +43,7 @@ LIB_SRCS := \
   core/gguf/gguf_mmap.cpp \
   core/gguf/quant_gemv.cpp \
   core/gguf/quant_gemv_mt.cpp \
+  core/gguf/quant_gemm_mt.cpp \
   core/gguf/kquant_gemv.cpp \
   core/gguf/gguf_tokenizer.cpp \
   core/model/transformer_ops.cpp \
@@ -65,7 +66,8 @@ TEST_SRCS := \
   core/tests/test_metal.cpp \
   core/tests/test_kquants_tok.cpp \
   core/tests/test_pcec.cpp \
-  core/tests/test_flash_decode.cpp
+  core/tests/test_flash_decode.cpp \
+  core/tests/test_gemm_batch.cpp
 
 BENCH_SRCS := \
   core/bench/bench_runner.cpp
@@ -80,7 +82,10 @@ $(BUILD):
 	@mkdir -p $(BUILD)
 
 ifneq ($(METAL_OBJ),)
-$(METAL_OBJ): core/metal/metal_gemv.mm core/metal/metal_shaders.h | $(BUILD)
+$(BUILD)/metal_gemv.o: core/metal/metal_gemv.mm core/metal/metal_internal.hpp core/metal/metal_shaders.h core/metal/metal_shaders_basic.h core/metal/metal_shaders_kquant.h | $(BUILD)
+	$(CXX) -x objective-c++ $(REL_FLAGS) -fPIC -fobjc-arc -DESMC_ENABLE_METAL=1 -c $< -o $@
+
+$(BUILD)/metal_gemm.o: core/metal/metal_gemm.mm core/metal/metal_internal.hpp | $(BUILD)
 	$(CXX) -x objective-c++ $(REL_FLAGS) -fPIC -fobjc-arc -DESMC_ENABLE_METAL=1 -c $< -o $@
 endif
 

@@ -1,49 +1,67 @@
-#include "exact_smc_metal.h"
+#include "metal_internal.hpp"
 #include "exact_smc_gguf.h"
 #include "exact_smc_kquants.h"
 #include "metal_shaders.h"
 
-#import <Foundation/Foundation.h>
-#import <Metal/Metal.h>
-
 #include <algorithm>
 #include <chrono>
 #include <cstring>
-#include <mutex>
 #include <string>
 #include <vector>
 
-namespace {
+namespace esmc_metal_internal {
 
-struct GemvParams {
-    uint32_t rows;
-    uint32_t blocks_per_row;
-};
-
-inline bool quant_geometry(
-    esmc_metal_quant_t q, size_t cols, size_t* out_block_elems, size_t* out_block_bytes) {
-    switch (q) {
-        case ESMC_METAL_Q8_0:
-            *out_block_elems = 32u;
-            *out_block_bytes = 34u;
-            break;
-        case ESMC_METAL_Q4_0:
-            *out_block_elems = 32u;
-            *out_block_bytes = 18u;
-            break;
-        case ESMC_METAL_Q4_K:
-            *out_block_elems = 256u;
-            *out_block_bytes = 144u;
-            break;
-        case ESMC_METAL_Q6_K:
-            *out_block_elems = 256u;
-            *out_block_bytes = 210u;
-            break;
-        default:
-            return false;
-    }
-    return cols > 0 && (cols % *out_block_elems) == 0;
+MetalRuntime& get_runtime() {
+    static MetalRuntime rt;
+    static std::once_flag init_flag;
+    std::call_once(init_flag, []() {
+        @autoreleasepool {
+            id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
+            if (dev == nil) return;
+            NSError* err = nil;
+            std::string combined = esmc_metal_shaders::kBasicMslSource;
+            combined += "\n";
+            combined += esmc_metal_shaders::kKquantMslSource;
+            NSString* src = [NSString stringWithUTF8String:combined.c_str()];
+            id<MTLLibrary> lib = [dev newLibraryWithSource:src options:nil error:&err];
+            if (lib == nil || err != nil) return;
+            NSString* gemv_names[4] = {
+                @"gemv_q8_0_kernel",
+                @"gemv_q4_0_kernel",
+                @"gemv_q4_k_kernel",
+                @"gemv_q6_k_kernel"
+            };
+            NSString* gemm_names[4] = {
+                @"gemm_q8_0_batch",
+                @"gemm_q4_0_batch",
+                @"gemm_q4_k_batch",
+                @"gemm_q6_k_batch"
+            };
+            for (int i = 0; i < 4; ++i) {
+                id<MTLFunction> fn_v = [lib newFunctionWithName:gemv_names[i]];
+                if (fn_v == nil) return;
+                rt.gemv_pso[i] = [dev newComputePipelineStateWithFunction:fn_v error:&err];
+                if (rt.gemv_pso[i] == nil || err != nil) return;
+                id<MTLFunction> fn_m = [lib newFunctionWithName:gemm_names[i]];
+                if (fn_m == nil) return;
+                rt.gemm_pso[i] = [dev newComputePipelineStateWithFunction:fn_m error:&err];
+                if (rt.gemm_pso[i] == nil || err != nil) return;
+            }
+            id<MTLCommandQueue> q = [dev newCommandQueue];
+            if (q == nil) return;
+            rt.device = dev;
+            rt.queue = q;
+            NSString* name = [dev name];
+            rt.device_name = (name != nil) ? [name UTF8String] : "apple-metal";
+            rt.available = true;
+        }
+    });
+    return rt;
 }
+
+}
+
+namespace {
 
 inline esmc_status_t cpu_fallback_gemv(
     esmc_metal_quant_t q, const void* w, const float* x, float* y, size_t rows, size_t cols) {
@@ -54,50 +72,6 @@ inline esmc_status_t cpu_fallback_gemv(
         case ESMC_METAL_Q6_K: return esmc_gemv_q6_k_mt(w, x, y, rows, cols);
         default: return ESMC_ERR_INVALID_ARG;
     }
-}
-
-struct MetalRuntime {
-    bool available = false;
-    std::string device_name = "none";
-    id<MTLDevice> device = nil;
-    id<MTLCommandQueue> queue = nil;
-    id<MTLComputePipelineState> pso[4]{nil, nil, nil, nil};
-    std::mutex mu;
-
-    MetalRuntime() {
-        @autoreleasepool {
-            id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
-            if (dev == nil) return;
-            NSError* err = nil;
-            NSString* src = [NSString stringWithUTF8String:esmc_metal_shaders::kGemvMslSource];
-            id<MTLLibrary> lib = [dev newLibraryWithSource:src options:nil error:&err];
-            if (lib == nil || err != nil) return;
-            NSString* names[4] = {
-                @"gemv_q8_0_kernel",
-                @"gemv_q4_0_kernel",
-                @"gemv_q4_k_kernel",
-                @"gemv_q6_k_kernel"
-            };
-            for (int i = 0; i < 4; ++i) {
-                id<MTLFunction> fn = [lib newFunctionWithName:names[i]];
-                if (fn == nil) return;
-                pso[i] = [dev newComputePipelineStateWithFunction:fn error:&err];
-                if (pso[i] == nil || err != nil) return;
-            }
-            id<MTLCommandQueue> q = [dev newCommandQueue];
-            if (q == nil) return;
-            device = dev;
-            queue = q;
-            NSString* name = [dev name];
-            device_name = (name != nil) ? [name UTF8String] : "apple-metal";
-            available = true;
-        }
-    }
-};
-
-MetalRuntime& runtime() {
-    static MetalRuntime rt;
-    return rt;
 }
 
 }
@@ -118,12 +92,12 @@ struct esmc_metal_ctx_t {
 };
 
 extern "C" int esmc_metal_available(void) {
-    return runtime().available ? 1 : 0;
+    return esmc_metal_internal::get_runtime().available ? 1 : 0;
 }
 
 extern "C" esmc_status_t esmc_metal_device_name(char* out_buf, size_t buf_cap) {
     if (!out_buf || buf_cap == 0) return ESMC_ERR_INVALID_ARG;
-    const std::string& name = runtime().device_name;
+    const std::string& name = esmc_metal_internal::get_runtime().device_name;
     const size_t n = std::min(name.size(), buf_cap - 1u);
     std::memcpy(out_buf, name.data(), n);
     out_buf[n] = '\0';
@@ -134,7 +108,9 @@ extern "C" esmc_status_t esmc_metal_ctx_create(
     esmc_metal_quant_t quant, size_t rows, size_t cols, esmc_metal_ctx_t** out_ctx) {
     if (!out_ctx || rows == 0) return ESMC_ERR_INVALID_ARG;
     size_t block_elems = 0, block_bytes = 0;
-    if (!quant_geometry(quant, cols, &block_elems, &block_bytes)) return ESMC_ERR_INVALID_ARG;
+    if (!esmc_metal_internal::quant_geometry(quant, cols, &block_elems, &block_bytes)) {
+        return ESMC_ERR_INVALID_ARG;
+    }
     const size_t blocks = cols / block_elems;
     const size_t w_bytes = rows * blocks * block_bytes;
     const size_t x_bytes = cols * sizeof(float);
@@ -147,7 +123,7 @@ extern "C" esmc_status_t esmc_metal_ctx_create(
     ctx->blocks = blocks;
     ctx->w_bytes = w_bytes;
 
-    MetalRuntime& rt = runtime();
+    auto& rt = esmc_metal_internal::get_runtime();
     if (rt.available) {
         @autoreleasepool {
             const MTLResourceOptions opts = MTLResourceStorageModeShared;
@@ -169,9 +145,7 @@ extern "C" esmc_status_t esmc_metal_ctx_create(
     return ESMC_OK;
 }
 
-extern "C" void esmc_metal_ctx_destroy(esmc_metal_ctx_t* ctx) {
-    delete ctx;
-}
+extern "C" void esmc_metal_ctx_destroy(esmc_metal_ctx_t* ctx) { delete ctx; }
 
 extern "C" void* esmc_metal_ctx_weights_ptr(esmc_metal_ctx_t* ctx) {
     if (!ctx) return nullptr;
@@ -199,23 +173,24 @@ extern "C" esmc_status_t esmc_metal_ctx_dispatch(esmc_metal_ctx_t* ctx, uint32_t
         }
         return ESMC_OK;
     }
-    MetalRuntime& rt = runtime();
+    auto& rt = esmc_metal_internal::get_runtime();
     std::lock_guard<std::mutex> lk(rt.mu);
     @autoreleasepool {
         id<MTLCommandBuffer> cmd = [rt.queue commandBuffer];
         if (cmd == nil) return ESMC_ERR_OUT_OF_MEMORY;
         id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
         if (enc == nil) return ESMC_ERR_OUT_OF_MEMORY;
-        GemvParams params{static_cast<uint32_t>(ctx->rows), static_cast<uint32_t>(ctx->blocks)};
-        [enc setComputePipelineState:rt.pso[static_cast<int>(ctx->quant)]];
+        esmc_metal_internal::GemvParams params{
+            static_cast<uint32_t>(ctx->rows), static_cast<uint32_t>(ctx->blocks)};
+        [enc setComputePipelineState:rt.gemv_pso[static_cast<int>(ctx->quant)]];
         [enc setBuffer:ctx->buf_w offset:0 atIndex:0];
         [enc setBuffer:ctx->buf_x offset:0 atIndex:1];
         [enc setBuffer:ctx->buf_y offset:0 atIndex:2];
         [enc setBytes:&params length:sizeof(params) atIndex:3];
-        const NSUInteger num_tgs = static_cast<NSUInteger>((ctx->rows + 3u) / 4u);
+        const NSUInteger num_tgs = static_cast<NSUInteger>((ctx->rows + 7u) / 8u);
         for (uint32_t i = 0; i < repeat_count; ++i) {
             [enc dispatchThreadgroups:MTLSizeMake(num_tgs, 1, 1)
-                threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
+                threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
         }
         [enc endEncoding];
         [cmd commit];
@@ -253,10 +228,10 @@ namespace {
 esmc_status_t oneshot_gemv(
     esmc_metal_quant_t q, const void* w, const float* x, float* y, size_t rows, size_t cols) {
     if (!w || !x || !y) return ESMC_ERR_INVALID_ARG;
-    size_t block_elems = 0, block_bytes = 0;
-    if (!quant_geometry(q, cols, &block_elems, &block_bytes)) return ESMC_ERR_INVALID_ARG;
+    size_t be = 0, bb = 0;
+    if (!esmc_metal_internal::quant_geometry(q, cols, &be, &bb)) return ESMC_ERR_INVALID_ARG;
     if (rows == 0) return ESMC_OK;
-    if (!runtime().available) return cpu_fallback_gemv(q, w, x, y, rows, cols);
+    if (!esmc_metal_internal::get_runtime().available) return cpu_fallback_gemv(q, w, x, y, rows, cols);
     double gbs = 0.0;
     return esmc_metal_bench_gemv(q, w, x, y, rows, cols, 0u, 1u, &gbs);
 }
