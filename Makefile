@@ -42,6 +42,8 @@ LIB_SRCS := \
   core/gguf/gguf_mmap.cpp \
   core/gguf/quant_gemv.cpp \
   core/gguf/quant_gemv_mt.cpp \
+  core/gguf/kquant_gemv.cpp \
+  core/gguf/gguf_tokenizer.cpp \
   core/model/transformer_ops.cpp \
   core/model/gguf_transformer.cpp \
   core/memory/lyapunov_fast_state.cpp
@@ -58,7 +60,8 @@ TEST_SRCS := \
   core/tests/test_transformer.cpp \
   core/tests/test_memory.cpp \
   core/tests/test_gemv_mt.cpp \
-  core/tests/test_metal.cpp
+  core/tests/test_metal.cpp \
+  core/tests/test_kquants_tok.cpp
 
 BENCH_SRCS := \
   core/bench/bench_runner.cpp

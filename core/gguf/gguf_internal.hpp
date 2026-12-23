@@ -61,6 +61,8 @@ struct esmc_gguf_t {
     std::unordered_map<std::string, uint32_t> kv_u32;
     std::unordered_map<std::string, float> kv_f32;
     std::unordered_map<std::string, std::string> kv_str;
+    std::unordered_map<std::string, std::vector<std::string>> kv_str_arr;
+    std::unordered_map<std::string, std::vector<float>> kv_f32_arr;
     std::vector<esmc_gguf_tensor_info_t> tensors;
     std::unordered_map<std::string, size_t> tensor_index;
 

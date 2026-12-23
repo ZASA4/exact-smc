@@ -68,6 +68,18 @@ bool tensor_byte_size(esmc_ggml_type_t type, uint64_t elems, uint64_t* out_bytes
             }
             *out_bytes = (elems / 32u) * 34u;
             return true;
+        case ESMC_GGML_Q4_K:
+            if (elems % 256u != 0 || (elems / 256u) > std::numeric_limits<uint64_t>::max() / 144u) {
+                return false;
+            }
+            *out_bytes = (elems / 256u) * 144u;
+            return true;
+        case ESMC_GGML_Q6_K:
+            if (elems % 256u != 0 || (elems / 256u) > std::numeric_limits<uint64_t>::max() / 210u) {
+                return false;
+            }
+            *out_bytes = (elems / 256u) * 210u;
+            return true;
     }
     return false;
 }
@@ -108,6 +120,43 @@ esmc_status_t esmc_gguf_parse_internal(esmc_gguf_t* g) {
             std::string val;
             if (!cur.read_string(&val)) return ESMC_ERR_INVALID_ARG;
             g->kv_str[key] = std::move(val);
+        } else if (vtype == GgufValType::Array &&
+                   (key == "tokenizer.ggml.tokens" || key == "tokenizer.ggml.merges" ||
+                    key == "tokenizer.ggml.scores")) {
+            uint32_t elem_t_raw = 0;
+            uint64_t count = 0;
+            if (!cur.read_le(&elem_t_raw) || !cur.read_le(&count) || count > kGgufMaxArrayElems) {
+                return ESMC_ERR_INVALID_ARG;
+            }
+            const auto elem_t = static_cast<GgufValType>(elem_t_raw);
+            if ((key == "tokenizer.ggml.tokens" || key == "tokenizer.ggml.merges") &&
+                elem_t == GgufValType::String) {
+                std::vector<std::string> arr;
+                arr.reserve(static_cast<size_t>(count));
+                for (uint64_t j = 0; j < count; ++j) {
+                    std::string s;
+                    if (!cur.read_string(&s)) return ESMC_ERR_INVALID_ARG;
+                    arr.push_back(std::move(s));
+                }
+                g->kv_str_arr[key] = std::move(arr);
+            } else if (key == "tokenizer.ggml.scores" && elem_t == GgufValType::F32) {
+                if (count > (cur.size - cur.pos) / 4u) return ESMC_ERR_INVALID_ARG;
+                std::vector<float> arr(static_cast<size_t>(count));
+                for (uint64_t j = 0; j < count; ++j) {
+                    if (!cur.read_le(&arr[static_cast<size_t>(j)])) return ESMC_ERR_INVALID_ARG;
+                }
+                g->kv_f32_arr[key] = std::move(arr);
+            } else {
+                const size_t elem_sz = scalar_byte_size(elem_t);
+                if (elem_sz > 0) {
+                    if (count > (cur.size - cur.pos) / elem_sz) return ESMC_ERR_INVALID_ARG;
+                    if (!cur.skip(static_cast<size_t>(count) * elem_sz)) return ESMC_ERR_INVALID_ARG;
+                } else {
+                    for (uint64_t j = 0; j < count; ++j) {
+                        if (!skip_value(cur, elem_t, 1)) return ESMC_ERR_INVALID_ARG;
+                    }
+                }
+            }
         } else if (!skip_value(cur, vtype, 0)) {
             return ESMC_ERR_INVALID_ARG;
         }
@@ -130,7 +179,8 @@ esmc_status_t esmc_gguf_parse_internal(esmc_gguf_t* g) {
         }
         if (!cur.read_le(&type_raw) || !cur.read_le(&info.offset)) return ESMC_ERR_INVALID_ARG;
         if (type_raw != ESMC_GGML_F32 && type_raw != ESMC_GGML_F16 &&
-            type_raw != ESMC_GGML_Q4_0 && type_raw != ESMC_GGML_Q8_0) {
+            type_raw != ESMC_GGML_Q4_0 && type_raw != ESMC_GGML_Q8_0 &&
+            type_raw != ESMC_GGML_Q4_K && type_raw != ESMC_GGML_Q6_K) {
             return ESMC_ERR_INVALID_ARG;
         }
         info.type = static_cast<esmc_ggml_type_t>(type_raw);
