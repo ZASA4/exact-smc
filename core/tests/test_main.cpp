@@ -13,6 +13,7 @@ int test_gguf();
 int test_transformer();
 int test_memory();
 int test_gemv_mt();
+int test_metal();
 
 struct TestCase {
     std::string name;
@@ -47,6 +48,7 @@ int main() {
     register_test("model/quant_transformer_kv_parity", test_transformer);
     register_test("memory/lyapunov_10k_stability", test_memory);
     register_test("gguf/gemv_mt_neon_parity", test_gemv_mt);
+    register_test("metal/unified_memory_gemv_parity", test_metal);
 
     int failed = 0;
     for (const auto& tc : registry()) {

@@ -13,10 +13,16 @@ ifeq ($(UNAME_S),Darwin)
   LIB_EXT     := dylib
   SHARED_FLAG := -dynamiclib -install_name @rpath/libexact_smc.dylib
   RPATH_FLAG  := -Wl,-rpath,@executable_path
+  METAL_OBJ   := $(BUILD)/metal_gemv.o
+  METAL_LINK  := $(METAL_OBJ) -framework Metal -framework Foundation
+  REL_METAL_SRC :=
 else
   LIB_EXT     := so
   SHARED_FLAG := -shared
   RPATH_FLAG  := -Wl,-rpath,'$$ORIGIN'
+  METAL_OBJ   :=
+  METAL_LINK  :=
+  REL_METAL_SRC := core/metal/metal_fallback.cpp
 endif
 
 LIB_TARGET := $(BUILD)/libexact_smc.$(LIB_EXT)
@@ -40,6 +46,8 @@ LIB_SRCS := \
   core/model/gguf_transformer.cpp \
   core/memory/lyapunov_fast_state.cpp
 
+SAN_SRCS := $(LIB_SRCS) core/metal/metal_fallback.cpp
+
 TEST_SRCS := \
   core/tests/test_main.cpp \
   core/tests/test_abi.cpp \
@@ -49,7 +57,8 @@ TEST_SRCS := \
   core/tests/test_gguf.cpp \
   core/tests/test_transformer.cpp \
   core/tests/test_memory.cpp \
-  core/tests/test_gemv_mt.cpp
+  core/tests/test_gemv_mt.cpp \
+  core/tests/test_metal.cpp
 
 BENCH_SRCS := \
   core/bench/bench_runner.cpp
@@ -63,8 +72,13 @@ release: $(LIB_TARGET) $(BUILD)/test_suite $(if $(BENCH_SRCS),$(BUILD)/bench_run
 $(BUILD):
 	@mkdir -p $(BUILD)
 
-$(LIB_TARGET): $(LIB_SRCS) | $(BUILD)
-	$(CXX) $(REL_FLAGS) -fPIC $(SHARED_FLAG) -o $@ $(LIB_SRCS)
+ifneq ($(METAL_OBJ),)
+$(METAL_OBJ): core/metal/metal_gemv.mm | $(BUILD)
+	$(CXX) -x objective-c++ $(REL_FLAGS) -fPIC -fobjc-arc -DESMC_ENABLE_METAL=1 -c $< -o $@
+endif
+
+$(LIB_TARGET): $(LIB_SRCS) $(REL_METAL_SRC) $(METAL_OBJ) | $(BUILD)
+	$(CXX) $(REL_FLAGS) -fPIC $(SHARED_FLAG) -o $@ $(LIB_SRCS) $(REL_METAL_SRC) $(METAL_LINK)
 
 $(BUILD)/test_suite: $(TEST_SRCS) $(LIB_TARGET) | $(BUILD)
 	$(CXX) $(REL_FLAGS) -o $@ $(TEST_SRCS) -L$(BUILD) -lexact_smc $(RPATH_FLAG)
@@ -74,11 +88,11 @@ $(BUILD)/bench_runner: $(BENCH_SRCS) $(LIB_TARGET) | $(BUILD)
 	$(CXX) $(REL_FLAGS) -o $@ $(BENCH_SRCS) -L$(BUILD) -lexact_smc $(RPATH_FLAG)
 endif
 
-san_mem: $(LIB_SRCS) $(TEST_SRCS) | $(BUILD)
-	$(CXX) $(ASAN_FLAGS) -o $(BUILD)/test_suite_asan $(LIB_SRCS) $(TEST_SRCS)
+san_mem: $(SAN_SRCS) $(TEST_SRCS) | $(BUILD)
+	$(CXX) $(ASAN_FLAGS) -o $(BUILD)/test_suite_asan $(SAN_SRCS) $(TEST_SRCS)
 
-san_thread: $(LIB_SRCS) $(TEST_SRCS) | $(BUILD)
-	$(CXX) $(TSAN_FLAGS) -o $(BUILD)/test_suite_tsan $(LIB_SRCS) $(TEST_SRCS)
+san_thread: $(SAN_SRCS) $(TEST_SRCS) | $(BUILD)
+	$(CXX) $(TSAN_FLAGS) -o $(BUILD)/test_suite_tsan $(SAN_SRCS) $(TEST_SRCS)
 
 clean:
 	rm -rf $(BUILD)
