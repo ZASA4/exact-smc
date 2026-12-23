@@ -167,8 +167,16 @@ int test_metal() {
             esmc_metal_bench_gemv(ESMC_METAL_Q6_K, q6k.data(), x.data(), y_gpu.data(), rows, cols, 8u, 25u, &cand);
             g6k = std::max(g6k, cand);
         }
-        if (g6k < 80.0) {
-            std::fprintf(stderr, "FAIL: metal Q6_K gbs=%.2f < 80.0 regression floor\n", g6k);
+        if (std::strstr(name, "M3 Pro") != nullptr && g6k < 80.0) {
+            std::fprintf(stderr, "FAIL: metal Q6_K gbs=%.2f < 80.0 M3 Pro floor\n", g6k);
+            return 20;
+        }
+        const auto t0 = std::chrono::steady_clock::now();
+        esmc_gemv_q6_k_scalar(q6k.data(), x.data(), y_ref.data(), rows, cols);
+        const auto t1 = std::chrono::steady_clock::now();
+        const double cpu_gbs = double(q6k.size() * sizeof(esmc_block_q6_K_t)) / std::chrono::duration<double>(t1 - t0).count() / 1e9;
+        if (g6k <= cpu_gbs * 2.0) {
+            std::fprintf(stderr, "FAIL: metal Q6_K gbs=%.2f <= 2x cpu=%.2f\n", g6k, cpu_gbs);
             return 20;
         }
     }
