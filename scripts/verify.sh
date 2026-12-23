@@ -71,7 +71,10 @@ assert d.get("kv_zero_copy_bytes_copied") == 0, f"expected 0 bytes copied, got {
 assert d.get("semantic_adversarial_violation_rate") == 0.0, f"semantic violation > 0: {d}"
 assert d.get("lyapunov_bounded") is True, f"lyapunov unbounded: {d}"
 assert d.get("pcec_tamper_detection_rate") == 1.0, f"pcec tamper < 1.0: {d}"
-assert d.get("flash_prefix_page_read_reduction_pct", 0.0) >= 85.0, f"flash reduction < 85%: {d}"
+assert d.get("flash_prefix_page_read_reduction_pct", 0.0) >= 90.0, f"flash reduction < 90%: {d}"
+assert d.get("gemm_max_abs_err", 1.0) <= 5e-4, f"gemm err > 5e-4: {d}"
+assert d.get("batched_model_max_abs_err", 1.0) <= 2e-4, f"batched model err > 2e-4: {d}"
+assert d.get("tvd_twisted_smc_n64", 1.0) < d.get("tvd_exact_smc_n64", 0.0), f"twisted n64 not better: {d}"
 print("G8 PASS:", json.dumps(d))
 '
 else
