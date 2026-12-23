@@ -24,6 +24,7 @@ LIB_TARGET := $(BUILD)/libexact_smc.$(LIB_EXT)
 LIB_SRCS := \
   core/src/build_info.cpp \
   core/src/hw_caps.cpp \
+  core/src/thread_pool.cpp \
   core/smc/log_softmax.cpp \
   core/smc/smc_engine.cpp \
   core/kv/attention_kernel.cpp \
@@ -34,6 +35,7 @@ LIB_SRCS := \
   core/gguf/gguf_parser.cpp \
   core/gguf/gguf_mmap.cpp \
   core/gguf/quant_gemv.cpp \
+  core/gguf/quant_gemv_mt.cpp \
   core/model/transformer_ops.cpp \
   core/model/gguf_transformer.cpp \
   core/memory/lyapunov_fast_state.cpp
@@ -46,7 +48,8 @@ TEST_SRCS := \
   core/tests/test_semantic.cpp \
   core/tests/test_gguf.cpp \
   core/tests/test_transformer.cpp \
-  core/tests/test_memory.cpp
+  core/tests/test_memory.cpp \
+  core/tests/test_gemv_mt.cpp
 
 BENCH_SRCS := \
   core/bench/bench_runner.cpp

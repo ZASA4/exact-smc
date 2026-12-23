@@ -12,6 +12,7 @@ int test_semantic();
 int test_gguf();
 int test_transformer();
 int test_memory();
+int test_gemv_mt();
 
 struct TestCase {
     std::string name;
@@ -45,6 +46,7 @@ int main() {
     register_test("gguf/mmap_fuzz_and_quant_gemv", test_gguf);
     register_test("model/quant_transformer_kv_parity", test_transformer);
     register_test("memory/lyapunov_10k_stability", test_memory);
+    register_test("gguf/gemv_mt_neon_parity", test_gemv_mt);
 
     int failed = 0;
     for (const auto& tc : registry()) {

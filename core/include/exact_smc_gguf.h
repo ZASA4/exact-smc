@@ -105,6 +105,20 @@ esmc_status_t esmc_gemv_q4_0_simd(
     size_t rows,
     size_t cols);
 
+esmc_status_t esmc_gemv_q8_0_mt(
+    const void* weights,
+    const float* x,
+    float* y,
+    size_t rows,
+    size_t cols);
+
+esmc_status_t esmc_gemv_q4_0_mt(
+    const void* weights,
+    const float* x,
+    float* y,
+    size_t rows,
+    size_t cols);
+
 esmc_status_t esmc_gemv_f32_simd(
     const float* weights,
     const float* x,

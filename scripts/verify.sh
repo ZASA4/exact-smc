@@ -24,7 +24,7 @@ while IFS= read -r file; do
     echo "G1 FAIL: $file has $lines lines (> 300)"
     exit 1
   fi
-done < <(find core runtime -type f \( -name '*.h' -o -name '*.hpp' -o -name '*.cpp' -o -name '*.py' \) 2>/dev/null | sort)
+done < <(find core runtime -type f \( -name '*.h' -o -name '*.hpp' -o -name '*.cpp' -o -name '*.mm' -o -name '*.py' \) 2>/dev/null | sort)
 echo "G1 PASS: max_lines=$MAX_LINES ($MAX_FILE)"
 
 echo "=== G2: Zero-slop check ==="
