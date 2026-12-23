@@ -23,11 +23,14 @@ LIB_TARGET := $(BUILD)/libexact_smc.$(LIB_EXT)
 
 LIB_SRCS := \
   core/src/build_info.cpp \
-  core/src/hw_caps.cpp
+  core/src/hw_caps.cpp \
+  core/smc/log_softmax.cpp \
+  core/smc/smc_engine.cpp
 
 TEST_SRCS := \
   core/tests/test_main.cpp \
-  core/tests/test_abi.cpp
+  core/tests/test_abi.cpp \
+  core/tests/test_smc_convergence.cpp
 
 BENCH_SRCS :=
 

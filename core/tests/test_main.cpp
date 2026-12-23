@@ -6,6 +6,7 @@
 
 extern "C" const char* esmc_build_platform(void);
 int test_abi_introspection();
+int test_smc_convergence();
 
 struct TestCase {
     std::string name;
@@ -33,6 +34,7 @@ static int test_build_platform_nonempty() {
 int main() {
     register_test("core/build_platform_nonempty", test_build_platform_nonempty);
     register_test("abi/introspection_multithreaded", test_abi_introspection);
+    register_test("smc/convergence_and_stability", test_smc_convergence);
 
     int failed = 0;
     for (const auto& tc : registry()) {
