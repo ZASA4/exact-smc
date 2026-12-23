@@ -1,36 +1,11 @@
-#include "exact_smc_transformer.h"
+#include "model_internal.hpp"
 
 #include <cstdio>
 #include <cstring>
 #include <new>
-#include <unordered_map>
 #include <vector>
 
-esmc_status_t esmc_matvec_dispatch(
-    const esmc_gguf_tensor_info_t& t, const float* x, float* y, size_t rows, size_t cols);
-esmc_status_t esmc_gqa_attention_step(
-    esmc_kv_pool_t* kv_pool,
-    uint32_t seq_id,
-    uint32_t pos,
-    uint32_t n_heads,
-    uint32_t n_kv_heads,
-    uint32_t head_dim,
-    const float* q,
-    float* out_attn);
-
 namespace {
-
-struct LayerWeights {
-    esmc_gguf_tensor_info_t attn_norm;
-    esmc_gguf_tensor_info_t wq;
-    esmc_gguf_tensor_info_t wk;
-    esmc_gguf_tensor_info_t wv;
-    esmc_gguf_tensor_info_t wo;
-    esmc_gguf_tensor_info_t ffn_norm;
-    esmc_gguf_tensor_info_t w_gate;
-    esmc_gguf_tensor_info_t w_up;
-    esmc_gguf_tensor_info_t w_down;
-};
 
 bool load_tensor(const esmc_gguf_t* g, const char* name, esmc_gguf_tensor_info_t* out) {
     return esmc_gguf_find_tensor(g, name, out) == ESMC_OK;
@@ -43,23 +18,6 @@ bool load_layer_tensor(const esmc_gguf_t* g, uint32_t layer, const char* suffix,
 }
 
 }
-
-struct esmc_transformer_t {
-    esmc_model_config_t cfg{};
-    esmc_gguf_tensor_info_t tok_embd{};
-    esmc_gguf_tensor_info_t out_norm{};
-    esmc_gguf_tensor_info_t out_proj{};
-    std::vector<LayerWeights> layers;
-    std::vector<esmc_kv_pool_t*> kv_pools;
-    std::unordered_map<uint32_t, std::vector<uint32_t>> seq_map;
-    uint32_t next_seq_id = 1;
-
-    ~esmc_transformer_t() {
-        for (auto* p : kv_pools) {
-            if (p != nullptr) esmc_kv_pool_destroy(p);
-        }
-    }
-};
 
 extern "C" esmc_status_t esmc_transformer_create(
     const esmc_gguf_t* gguf,
@@ -102,10 +60,12 @@ extern "C" esmc_status_t esmc_transformer_create(
     c.head_dim = c.hidden_dim / c.n_heads;
 
     if (!load_tensor(gguf, "token_embd.weight", &m->tok_embd) ||
-        !load_tensor(gguf, "output_norm.weight", &m->out_norm) ||
-        !load_tensor(gguf, "output.weight", &m->out_proj)) {
+        !load_tensor(gguf, "output_norm.weight", &m->out_norm)) {
         delete m;
         return ESMC_ERR_NOT_FOUND;
+    }
+    if (!load_tensor(gguf, "output.weight", &m->out_proj)) {
+        m->out_proj = m->tok_embd;
     }
     if (m->tok_embd.type != ESMC_GGML_F32 || m->out_norm.type != ESMC_GGML_F32) {
         delete m;
@@ -116,7 +76,7 @@ extern "C" esmc_status_t esmc_transformer_create(
     m->kv_pools.assign(c.n_layers, nullptr);
     const uint32_t kv_dim = c.n_kv_heads * c.head_dim;
     for (uint32_t l = 0; l < c.n_layers; ++l) {
-        LayerWeights& lw = m->layers[l];
+        esmc_layer_weights_t& lw = m->layers[l];
         if (!load_layer_tensor(gguf, l, "attn_norm.weight", &lw.attn_norm) ||
             !load_layer_tensor(gguf, l, "attn_q.weight", &lw.wq) ||
             !load_layer_tensor(gguf, l, "attn_k.weight", &lw.wk) ||
@@ -238,7 +198,7 @@ extern "C" esmc_status_t esmc_model_decode_step(
     std::memcpy(x.data(), emb_table + static_cast<size_t>(token_id) * c.hidden_dim, c.hidden_dim * sizeof(float));
 
     for (uint32_t l = 0; l < c.n_layers; ++l) {
-        const LayerWeights& lw = m->layers[l];
+        const esmc_layer_weights_t& lw = m->layers[l];
         esmc_rmsnorm_simd(x.data(), static_cast<const float*>(lw.attn_norm.data), xb.data(), c.hidden_dim, c.rms_norm_eps);
         if (esmc_matvec_dispatch(lw.wq, xb.data(), q.data(), c.hidden_dim, c.hidden_dim) != ESMC_OK ||
             esmc_matvec_dispatch(lw.wk, xb.data(), k.data(), kv_dim, c.hidden_dim) != ESMC_OK ||

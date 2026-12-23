@@ -49,6 +49,7 @@ LIB_SRCS := \
   core/gguf/gguf_tokenizer.cpp \
   core/model/transformer_ops.cpp \
   core/model/gguf_transformer.cpp \
+  core/model/batched_decode.cpp \
   core/memory/lyapunov_fast_state.cpp \
   core/pcec/sha256_merkle.cpp
 
@@ -69,7 +70,8 @@ TEST_SRCS := \
   core/tests/test_pcec.cpp \
   core/tests/test_flash_decode.cpp \
   core/tests/test_gemm_batch.cpp \
-  core/tests/test_twisted_smc.cpp
+  core/tests/test_twisted_smc.cpp \
+  core/tests/test_batched_model.cpp
 
 BENCH_SRCS := \
   core/bench/bench_runner.cpp

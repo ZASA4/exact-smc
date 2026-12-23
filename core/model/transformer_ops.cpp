@@ -1,3 +1,5 @@
+#include "exact_smc_gemm.h"
+#include "exact_smc_kquants.h"
 #include "exact_smc_transformer.h"
 
 #include <cmath>
@@ -71,27 +73,45 @@ extern "C" void esmc_swiglu_apply(
 
 esmc_status_t esmc_matvec_dispatch(
     const esmc_gguf_tensor_info_t& t, const float* x, float* y, size_t rows, size_t cols) {
-    if (t.type == ESMC_GGML_F32) {
-        return esmc_gemv_f32_simd(static_cast<const float*>(t.data), x, y, rows, cols);
+    switch (t.type) {
+        case ESMC_GGML_F32:
+            return esmc_gemv_f32_simd(static_cast<const float*>(t.data), x, y, rows, cols);
+        case ESMC_GGML_Q8_0:
+            return esmc_gemv_q8_0_simd(t.data, x, y, rows, cols);
+        case ESMC_GGML_Q4_0:
+            return esmc_gemv_q4_0_simd(t.data, x, y, rows, cols);
+        case ESMC_GGML_Q4_K:
+            return esmc_gemv_q4_k_mt(t.data, x, y, rows, cols);
+        case ESMC_GGML_Q6_K:
+            return esmc_gemv_q6_k_mt(t.data, x, y, rows, cols);
+        default:
+            return ESMC_ERR_INVALID_ARG;
     }
-    if (t.type == ESMC_GGML_Q8_0) {
-        return esmc_gemv_q8_0_simd(t.data, x, y, rows, cols);
+}
+
+esmc_status_t esmc_gemm_dispatch(
+    const esmc_gguf_tensor_info_t& t, const float* x, float* y,
+    size_t n_particles, size_t rows, size_t cols) {
+    switch (t.type) {
+        case ESMC_GGML_F32:
+            return esmc_gemm_f32(static_cast<const float*>(t.data), x, y, n_particles, rows, cols);
+        case ESMC_GGML_Q8_0:
+            return esmc_gemm_q8_0(t.data, x, y, n_particles, rows, cols);
+        case ESMC_GGML_Q4_0:
+            return esmc_gemm_q4_0(t.data, x, y, n_particles, rows, cols);
+        case ESMC_GGML_Q4_K:
+            return esmc_gemm_q4_k(t.data, x, y, n_particles, rows, cols);
+        case ESMC_GGML_Q6_K:
+            return esmc_gemm_q6_k(t.data, x, y, n_particles, rows, cols);
+        default:
+            return ESMC_ERR_INVALID_ARG;
     }
-    if (t.type == ESMC_GGML_Q4_0) {
-        return esmc_gemv_q4_0_simd(t.data, x, y, rows, cols);
-    }
-    return ESMC_ERR_INVALID_ARG;
 }
 
 esmc_status_t esmc_gqa_attention_step(
-    esmc_kv_pool_t* kv_pool,
-    uint32_t seq_id,
-    uint32_t pos,
-    uint32_t n_heads,
-    uint32_t n_kv_heads,
-    uint32_t head_dim,
-    const float* q,
-    float* out_attn) {
+    esmc_kv_pool_t* kv_pool, uint32_t seq_id, uint32_t pos,
+    uint32_t n_heads, uint32_t n_kv_heads, uint32_t head_dim,
+    const float* q, float* out_attn) {
     const uint32_t group = n_heads / n_kv_heads;
     const uint32_t kv_dim = n_kv_heads * head_dim;
     const float scale = 1.0f / std::sqrt(static_cast<float>(head_dim));

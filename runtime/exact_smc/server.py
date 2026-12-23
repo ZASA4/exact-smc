@@ -22,20 +22,21 @@ from .semantic import (
 from .smc import ExactSMCEngine, log_softmax_valid
 
 _DEFAULT_TOOLS = ("calc", "search", "summarize")
+MAX_BODY_BYTES = 1024 * 1024
 
 
-def _extract_prompt(body: dict[str, Any]) -> str:
-    if "prompt" in body and isinstance(body["prompt"], str):
-        return body["prompt"]
+def _extract_prompt(body: dict[str, Any]) -> str | None:
+    if "prompt" in body:
+        return body["prompt"] if isinstance(body["prompt"], str) else None
     messages = body.get("messages")
-    if isinstance(messages, list):
+    if isinstance(messages, list) and messages:
         parts: list[str] = []
         for msg in messages:
-            if isinstance(msg, dict) and isinstance(msg.get("content"), str):
-                parts.append(msg["content"])
-        if parts:
-            return "\n".join(parts)
-    return ""
+            if not isinstance(msg, dict) or not isinstance(msg.get("content"), str):
+                return None
+            parts.append(msg["content"])
+        return "\n".join(parts)
+    return None
 
 
 def _run_smc_inference(
@@ -47,18 +48,16 @@ def _run_smc_inference(
     hmac_key: bytes,
 ) -> tuple[str, dict[str, str], dict[str, Any]]:
     policy_tools = sorted(set(allowed_tools) if allowed_tools else set(_DEFAULT_TOOLS))
-    vocab_entries: list[tuple[int, int, int, str]] = []
-    for idx, tool in enumerate(policy_tools):
-        vocab_entries.append((idx, ESMC_TOK_TOOL_CALL, ESMC_TYPE_VOID, tool))
+    vocab_entries: list[tuple[int, int, int, str]] = [
+        (idx, ESMC_TOK_TOOL_CALL, ESMC_TYPE_VOID, tool) for idx, tool in enumerate(policy_tools)
+    ]
     vocab_entries.append((len(policy_tools), ESMC_TOK_TOOL_CALL, ESMC_TYPE_VOID, "shell"))
     vocab_entries.append((len(policy_tools) + 1, ESMC_TOK_EOF, ESMC_TYPE_VOID, "eof"))
 
     prompt_digest = sha256_bytes(prompt.encode("utf-8"))
     base_logits = [
-        -0.1 * ((prompt_digest[i % len(prompt_digest)] % 19) - 9)
-        for i in range(len(vocab_entries))
+        -0.1 * ((prompt_digest[i % len(prompt_digest)] % 19) - 9) for i in range(len(vocab_entries))
     ]
-    # Bias blocked tool slightly higher to prove semantic policy blocks it deterministically.
     base_logits[len(policy_tools)] += 1.5
 
     with PersistentEnv() as env:
@@ -70,9 +69,7 @@ def _run_smc_inference(
             LyapunovFastState(dim=16, alpha=0.99, beta=0.5) as mem,
         ):
             mask_words = sem.compile_bitmask()
-            vmask = [
-                (mask_words[v >> 6] >> (v & 63)) & 1 for v in range(len(vocab_entries))
-            ]
+            vmask = [(mask_words[v >> 6] >> (v & 63)) & 1 for v in range(len(vocab_entries))]
             probs, lz = log_softmax_valid(base_logits, vmask)
             log_zs = [lz if math.isfinite(lz) else -1e9 for _ in range(n_particles)]
             ess = smc.update_weights(log_zs)
@@ -108,6 +105,15 @@ def _run_smc_inference(
     return text, cert, meta
 
 
+def _parse_int_field(body: dict[str, Any], key: str, default: int, lo: int, hi: int) -> int | None:
+    if key not in body:
+        return default
+    val = body[key]
+    if isinstance(val, bool) or not isinstance(val, int):
+        return None
+    return max(lo, min(hi, val))
+
+
 def _make_handler(hmac_key: bytes) -> type[BaseHTTPRequestHandler]:
     class ExactSMCHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -129,91 +135,111 @@ def _make_handler(hmac_key: bytes) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             self.wfile.write(raw)
 
-        def _read_json(self) -> dict[str, Any] | None:
+        def _read_json(self) -> tuple[dict[str, Any] | None, int, str]:
+            raw_len = self.headers.get("Content-Length")
+            if raw_len is None:
+                return None, 400, "missing_content_length"
             try:
-                length = int(self.headers.get("Content-Length", "0"))
-                if length <= 0 or length > 4 * 1024 * 1024:
-                    return None
+                length = int(raw_len)
+            except ValueError:
+                return None, 400, "invalid_content_length"
+            if length > MAX_BODY_BYTES:
+                return None, 413, "payload_too_large"
+            if length <= 0:
+                return None, 400, "empty_body"
+            try:
                 data = json.loads(self.rfile.read(length).decode("utf-8"))
-                return data if isinstance(data, dict) else None
             except (ValueError, UnicodeDecodeError):
-                return None
+                return None, 400, "invalid_json"
+            if not isinstance(data, dict):
+                return None, 400, "json_object_required"
+            return data, 200, ""
 
         def do_GET(self) -> None:
-            if self.path != "/health":
-                self._send_json(404, {"error": "not_found"})
-                return
-            caps = query_hw_caps()
-            self._send_json(
-                200,
-                {
-                    "status": "ok",
-                    "abi_version": abi_version(),
-                    "hw_arch": caps["arch_name"],
-                    "neon_enabled": bool(caps["has_neon"]),
-                    "metal_available": metal_available(),
-                    "metal_device": metal_device_name(),
-                    "unified_mem_gb": round(int(caps["unified_mem_bytes"]) / (1024**3), 2),
-                },
-            )
+            try:
+                if self.path != "/health":
+                    self._send_json(404, {"error": "not_found"})
+                    return
+                caps = query_hw_caps()
+                self._send_json(
+                    200,
+                    {
+                        "status": "ok",
+                        "abi_version": abi_version(),
+                        "hw_arch": caps["arch_name"],
+                        "neon_enabled": bool(caps["has_neon"]),
+                        "metal_available": metal_available(),
+                        "metal_device": metal_device_name(),
+                        "unified_mem_gb": round(int(caps["unified_mem_bytes"]) / (1024**3), 2),
+                    },
+                )
+            except Exception:
+                self._send_json(500, {"error": "internal_error"})
 
         def do_POST(self) -> None:
-            body = self._read_json()
-            if body is None:
-                self._send_json(400, {"error": "invalid_json"})
-                return
-            if self.path == "/v1/verify":
-                cert = body.get("pcec_certificate", body)
-                t0 = time.perf_counter_ns()
-                valid = isinstance(cert, dict) and verify_pcec(cert, hmac_key=hmac_key)
-                verify_us = (time.perf_counter_ns() - t0) / 1000.0
-                self._send_json(200, {"valid": bool(valid), "verify_us": round(verify_us, 3)})
-                return
-            if self.path not in {"/v1/completions", "/v1/chat/completions"}:
-                self._send_json(404, {"error": "not_found"})
-                return
+            try:
+                if self.path not in {"/v1/verify", "/v1/completions", "/v1/chat/completions"}:
+                    self._send_json(404, {"error": "not_found"})
+                    return
+                body, err_code, err_msg = self._read_json()
+                if body is None:
+                    self._send_json(err_code, {"error": err_msg})
+                    return
+                if self.path == "/v1/verify":
+                    cert = body.get("pcec_certificate")
+                    if not isinstance(cert, dict):
+                        self._send_json(400, {"error": "missing_pcec_certificate"})
+                        return
+                    t0 = time.perf_counter_ns()
+                    valid = verify_pcec(cert, hmac_key=hmac_key)
+                    verify_us = (time.perf_counter_ns() - t0) / 1000.0
+                    self._send_json(200, {"valid": bool(valid), "verify_us": round(verify_us, 3)})
+                    return
 
-            prompt = _extract_prompt(body)
-            model_name = str(body.get("model", "exact-smc-v1"))
-            tools = body.get("allowed_tools", list(_DEFAULT_TOOLS))
-            if not isinstance(tools, list):
-                tools = list(_DEFAULT_TOOLS)
-            n_particles = max(1, min(1024, int(body.get("n_particles", 16))))
-            seed = int(body.get("seed", 42))
-            text, cert, meta = _run_smc_inference(
-                prompt, model_name, [str(t) for t in tools], n_particles, seed, hmac_key
-            )
-            now = int(time.time())
-            headers = {"X-ExactSMC-Merkle-Root": cert["merkle_root"]}
-            if self.path == "/v1/chat/completions":
-                resp: dict[str, Any] = {
-                    "id": f"chatcmpl-esmc-{now}",
-                    "object": "chat.completion",
-                    "created": now,
-                    "model": model_name,
-                    "choices": [
-                        {
-                            "index": 0,
-                            "message": {"role": "assistant", "content": text},
-                            "finish_reason": "stop",
-                        }
-                    ],
-                    "usage": {"prompt_tokens": max(1, len(prompt.split())), "completion_tokens": 1},
-                    "pcec_certificate": cert,
-                    "exact_smc": meta,
-                }
-            else:
+                prompt = _extract_prompt(body)
+                if prompt is None:
+                    self._send_json(400, {"error": "missing_prompt_or_messages"})
+                    return
+                if self.path == "/v1/completions" and "prompt" not in body:
+                    self._send_json(400, {"error": "missing_prompt"})
+                    return
+                n_particles = _parse_int_field(body, "n_particles", 16, 1, 1024)
+                seed = _parse_int_field(body, "seed", 42, 0, (1 << 63) - 1)
+                if n_particles is None or seed is None:
+                    self._send_json(400, {"error": "invalid_numeric_field"})
+                    return
+                tools = body.get("allowed_tools", list(_DEFAULT_TOOLS))
+                if not isinstance(tools, list) or not all(isinstance(t, str) for t in tools):
+                    self._send_json(400, {"error": "invalid_allowed_tools"})
+                    return
+                model_name = body.get("model", "exact-smc-v1")
+                if not isinstance(model_name, str) or not model_name:
+                    self._send_json(400, {"error": "invalid_model"})
+                    return
+
+                text, cert, meta = _run_smc_inference(
+                    prompt, model_name, tools, n_particles, seed, hmac_key
+                )
+                now = int(time.time())
+                headers = {"X-ExactSMC-Merkle-Root": cert["merkle_root"]}
+                choice: dict[str, Any] = (
+                    {"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}
+                    if self.path == "/v1/chat/completions"
+                    else {"index": 0, "text": text, "finish_reason": "stop"}
+                )
                 resp = {
-                    "id": f"cmpl-esmc-{now}",
-                    "object": "text_completion",
+                    "id": f"esmc-{now}",
+                    "object": "chat.completion" if self.path == "/v1/chat/completions" else "text_completion",
                     "created": now,
                     "model": model_name,
-                    "choices": [{"index": 0, "text": text, "finish_reason": "stop"}],
+                    "choices": [choice],
                     "usage": {"prompt_tokens": max(1, len(prompt.split())), "completion_tokens": 1},
                     "pcec_certificate": cert,
                     "exact_smc": meta,
                 }
-            self._send_json(200, resp, extra_headers=headers)
+                self._send_json(200, resp, extra_headers=headers)
+            except Exception:
+                self._send_json(500, {"error": "internal_error"})
 
     return ExactSMCHandler
 
@@ -221,6 +247,7 @@ def _make_handler(hmac_key: bytes) -> type[BaseHTTPRequestHandler]:
 class ExactSMCServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
+    request_queue_size = 64
 
 
 def create_server(

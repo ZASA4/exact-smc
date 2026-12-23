@@ -69,6 +69,14 @@ esmc_status_t esmc_model_decode_step(
     uint32_t pos,
     float* out_logits);
 
+esmc_status_t esmc_model_decode_batch(
+    esmc_transformer_t* model,
+    const uint32_t* seq_ids,
+    const uint32_t* token_ids,
+    uint32_t pos,
+    uint32_t n_particles,
+    float* out_logits);
+
 void esmc_rmsnorm_scalar(
     const float* x,
     const float* w,
