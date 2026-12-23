@@ -22,10 +22,12 @@ endif
 LIB_TARGET := $(BUILD)/libexact_smc.$(LIB_EXT)
 
 LIB_SRCS := \
-  core/src/build_info.cpp
+  core/src/build_info.cpp \
+  core/src/hw_caps.cpp
 
 TEST_SRCS := \
-  core/tests/test_main.cpp
+  core/tests/test_main.cpp \
+  core/tests/test_abi.cpp
 
 BENCH_SRCS :=
 
