@@ -1,4 +1,5 @@
 #include "bench_helpers.hpp"
+#include "bench_phase3.hpp"
 #include "exact_smc_abi.h"
 #include "exact_smc_engine.h"
 
@@ -130,6 +131,7 @@ int main(int argc, char** argv) {
     double lyap_max = 0.0;
     bool lyap_ok = false;
     bench::measure_lyapunov(&lyap_max, &lyap_ok);
+    const bench::Phase3Metrics p3 = bench::measure_phase3();
 
     const double mem_gb = static_cast<double>(caps.unified_mem_bytes) / (1024.0 * 1024.0 * 1024.0);
     std::ofstream out(out_path);
@@ -145,6 +147,18 @@ int main(int argc, char** argv) {
         << "  \"gguf_q8_0_gemv_gbs\": " << q8_gbs << ",\n"
         << "  \"gguf_q4_0_gemv_gbs\": " << q4_gbs << ",\n"
         << "  \"gguf_quant_max_abs_err\": " << std::scientific << q_err << std::fixed << ",\n"
+        << "  \"cpu_mt_q8_0_gemv_gbs\": " << p3.cpu_mt_q8_0_gbs << ",\n"
+        << "  \"cpu_mt_q4_0_gemv_gbs\": " << p3.cpu_mt_q4_0_gbs << ",\n"
+        << "  \"cpu_mt_q4_k_gemv_gbs\": " << p3.cpu_mt_q4_k_gbs << ",\n"
+        << "  \"cpu_mt_q6_k_gemv_gbs\": " << p3.cpu_mt_q6_k_gbs << ",\n"
+        << "  \"kquant_max_abs_err\": " << std::scientific << p3.kquant_max_abs_err << std::fixed << ",\n"
+        << "  \"metal_available\": " << (p3.metal_available ? "true" : "false") << ",\n"
+        << "  \"metal_device\": \"" << p3.metal_device << "\",\n"
+        << "  \"metal_q8_0_gemv_gbs\": " << p3.metal_q8_0_gbs << ",\n"
+        << "  \"metal_q4_0_gemv_gbs\": " << p3.metal_q4_0_gbs << ",\n"
+        << "  \"metal_cpu_max_abs_err\": " << std::scientific << p3.metal_cpu_max_abs_err << std::fixed << ",\n"
+        << "  \"pcec_verify_latency_us\": " << p3.pcec_verify_latency_us << ",\n"
+        << "  \"pcec_tamper_detection_rate\": " << p3.pcec_tamper_detection_rate << ",\n"
         << "  \"kv_resample_32_particles_us\": " << kv_us << ",\n"
         << "  \"kv_zero_copy_bytes_copied\": " << zc_bytes << ",\n"
         << "  \"simd_attention_gflops\": " << gflops << ",\n"
