@@ -1,5 +1,6 @@
 #include "exact_smc_flash.h"
 #include "exact_smc_pool.h"
+#include "flash_neon_tile.hpp"
 #include "kv_internal.hpp"
 
 #include <algorithm>
@@ -9,174 +10,18 @@
 #include <limits>
 #include <vector>
 
-#if defined(__aarch64__)
-#include <arm_neon.h>
-#endif
-
 namespace {
-
-inline float dot_f32(const float* a, const float* b, size_t n) {
-#if defined(__aarch64__)
-    float32x4_t acc = vdupq_n_f32(0.0f);
-    size_t i = 0;
-    for (; i + 4u <= n; i += 4u) acc = vfmaq_f32(acc, vld1q_f32(a + i), vld1q_f32(b + i));
-    float sum = vaddvq_f32(acc);
-    for (; i < n; ++i) sum += a[i] * b[i];
-    return sum;
-#else
-    float sum = 0.0f;
-    for (size_t i = 0; i < n; ++i) sum += a[i] * b[i];
-    return sum;
-#endif
-}
-
-inline void online_update(float score, const float* v, size_t hd, float& m, float& l, float* o) {
-    if (l == 0.0f) {
-        m = score;
-        l = 1.0f;
-        std::memcpy(o, v, hd * sizeof(float));
-        return;
-    }
-    const bool grow = (score > m);
-    const float ao = grow ? std::exp(m - score) : 1.0f;
-    const float av = grow ? 1.0f : std::exp(score - m);
-    if (grow) {
-        m = score;
-        l = l * ao + 1.0f;
-    } else {
-        l += av;
-    }
-#if defined(__aarch64__)
-    const float32x4_t vao = vdupq_n_f32(ao);
-    const float32x4_t vav = vdupq_n_f32(av);
-    size_t d = 0;
-    for (; d + 4u <= hd; d += 4u) {
-        float32x4_t vo = vmulq_f32(vld1q_f32(o + d), vao);
-        vst1q_f32(o + d, vfmaq_f32(vo, vld1q_f32(v + d), vav));
-    }
-    for (; d < hd; ++d) o[d] = o[d] * ao + v[d] * av;
-#else
-    for (size_t d = 0; d < hd; ++d) o[d] = o[d] * ao + v[d] * av;
-#endif
-}
-
-inline void merge_state(
-    float m_src, float l_src, const float* o_src, size_t hd,
-    float& m_dst, float& l_dst, float* o_dst) {
-    if (l_src == 0.0f) return;
-    if (l_dst == 0.0f) {
-        m_dst = m_src;
-        l_dst = l_src;
-        std::memcpy(o_dst, o_src, hd * sizeof(float));
-        return;
-    }
-    const float m_new = std::max(m_dst, m_src);
-    const float ad = std::exp(m_dst - m_new);
-    const float as = std::exp(m_src - m_new);
-#if defined(__aarch64__)
-    const float32x4_t vad = vdupq_n_f32(ad);
-    const float32x4_t vas = vdupq_n_f32(as);
-    size_t d = 0;
-    for (; d + 4u <= hd; d += 4u) {
-        float32x4_t vd = vmulq_f32(vld1q_f32(o_dst + d), vad);
-        vst1q_f32(o_dst + d, vfmaq_f32(vd, vld1q_f32(o_src + d), vas));
-    }
-    for (; d < hd; ++d) o_dst[d] = o_dst[d] * ad + o_src[d] * as;
-#else
-    for (size_t d = 0; d < hd; ++d) o_dst[d] = o_dst[d] * ad + o_src[d] * as;
-#endif
-    l_dst = l_dst * ad + l_src * as;
-    m_dst = m_new;
-}
 
 struct SeqSnapshot {
     std::vector<uint32_t> page_ids;
     uint32_t num_tokens = 0;
 };
 
-struct SplitKState {
-    std::vector<float> m, l, o;
-};
-
-struct PrefixCtx {
-    const esmc_kv_pool_t* pool;
-    const std::vector<uint32_t>* shared_pids;
-    uint32_t n_particles, head_dim, tpp;
-    const float* queries;
-    float inv_sqrt_d;
-    size_t chunk_pages;
-    std::vector<SplitKState>* chunks;
-};
-
-void prefix_chunk_worker(size_t start, size_t end, void* raw) {
-    auto* ctx = static_cast<PrefixCtx*>(raw);
-    const size_t hd = ctx->head_dim;
-    for (size_t c = start; c < end; ++c) {
-        const size_t p_begin = c * ctx->chunk_pages;
-        const size_t p_end = std::min(p_begin + ctx->chunk_pages, ctx->shared_pids->size());
-        SplitKState& st = (*ctx->chunks)[c];
-        st.m.assign(ctx->n_particles, -std::numeric_limits<float>::infinity());
-        st.l.assign(ctx->n_particles, 0.0f);
-        st.o.assign(static_cast<size_t>(ctx->n_particles) * hd, 0.0f);
-        for (size_t p = p_begin; p < p_end; ++p) {
-            const uint32_t pid = (*ctx->shared_pids)[p];
-            for (uint32_t s = 0; s < ctx->tpp; ++s) {
-                const float* k_ptr = ctx->pool->key_slot(pid, s);
-                const float* v_ptr = ctx->pool->val_slot(pid, s);
-                for (uint32_t i = 0; i < ctx->n_particles; ++i) {
-                    const float score = dot_f32(ctx->queries + i * hd, k_ptr, hd) * ctx->inv_sqrt_d;
-                    online_update(score, v_ptr, hd, st.m[i], st.l[i], st.o.data() + i * hd);
-                }
-            }
-        }
-    }
-}
-
-struct TailCtx {
-    const esmc_kv_pool_t* pool;
-    const std::vector<SeqSnapshot>* snaps;
-    size_t common_pages;
-    uint32_t head_dim, tpp;
-    const float* queries;
-    float inv_sqrt_d;
-    std::vector<float>* m_all;
-    std::vector<float>* l_all;
-    std::vector<float>* o_all;
-    float* out_attn;
-};
-
-void tail_worker(size_t start, size_t end, void* raw) {
-    auto* ctx = static_cast<TailCtx*>(raw);
-    const size_t hd = ctx->head_dim;
-    for (size_t i = start; i < end; ++i) {
-        const SeqSnapshot& sn = (*ctx->snaps)[i];
-        float& m = (*ctx->m_all)[i];
-        float& l = (*ctx->l_all)[i];
-        float* o = ctx->o_all->data() + i * hd;
-        const float* q = ctx->queries + i * hd;
-        for (size_t p = ctx->common_pages; p < sn.page_ids.size(); ++p) {
-            const uint32_t pid = sn.page_ids[p];
-            const uint32_t limit = std::min(ctx->tpp, sn.num_tokens - static_cast<uint32_t>(p * ctx->tpp));
-            for (uint32_t s = 0; s < limit; ++s) {
-                const float score = dot_f32(q, ctx->pool->key_slot(pid, s), hd) * ctx->inv_sqrt_d;
-                online_update(score, ctx->pool->val_slot(pid, s), hd, m, l, o);
-            }
-        }
-        float* dst = ctx->out_attn + i * hd;
-        if (l > 0.0f) {
-            const float inv_l = 1.0f / l;
-            for (size_t d = 0; d < hd; ++d) dst[d] = o[d] * inv_l;
-        } else {
-            std::memset(dst, 0, hd * sizeof(float));
-        }
-    }
-}
-
 bool snapshot_seqs(
     const esmc_kv_pool_t* pool, const uint32_t* seq_ids, uint32_t n_particles,
-    std::vector<SeqSnapshot>& out_snaps, uint32_t* out_hd, uint32_t* out_tpp) {
+    std::vector<SeqSnapshot>& out_snaps, uint32_t* out_kv_dim, uint32_t* out_tpp) {
     std::lock_guard<std::mutex> lk(pool->mu);
-    *out_hd = pool->head_dim;
+    *out_kv_dim = pool->head_dim;
     *out_tpp = pool->tokens_per_page;
     out_snaps.resize(n_particles);
     for (uint32_t i = 0; i < n_particles; ++i) {
@@ -187,69 +32,168 @@ bool snapshot_seqs(
     return true;
 }
 
+size_t find_common_prefix_pages(const std::vector<SeqSnapshot>& snaps, uint32_t tpp) {
+    const uint32_t n = static_cast<uint32_t>(snaps.size());
+    size_t min_full = snaps[0].num_tokens / tpp;
+    for (uint32_t i = 1; i < n; ++i) {
+        min_full = std::min(min_full, static_cast<size_t>(snaps[i].num_tokens / tpp));
+    }
+    size_t common = 0;
+    while (common < min_full) {
+        const uint32_t pid = snaps[0].page_ids[common];
+        bool ok = true;
+        for (uint32_t i = 1; i < n; ++i) {
+            if (snaps[i].page_ids[common] != pid) { ok = false; break; }
+        }
+        if (!ok) break;
+        ++common;
+    }
+    return common;
+}
+
+void fill_telemetry(
+    const std::vector<SeqSnapshot>& snaps, size_t common_pages, esmc_flash_telemetry_t* out_tel) {
+    if (!out_tel) return;
+    uint64_t unshared = 0, tail_loads = 0;
+    for (const auto& sn : snaps) {
+        unshared += sn.page_ids.size();
+        tail_loads += (sn.page_ids.size() - common_pages);
+    }
+    const uint64_t total = static_cast<uint64_t>(common_pages) + tail_loads;
+    out_tel->shared_prefix_pages = common_pages;
+    out_tel->total_page_loads = total;
+    out_tel->unshared_page_loads = unshared;
+    out_tel->prefix_page_read_reduction_pct =
+        unshared > 0 ? 100.0 * (1.0 - static_cast<double>(total) / static_cast<double>(unshared)) : 0.0;
+}
+
+struct GqaTask {
+    const esmc_kv_pool_t* pool;
+    const std::vector<SeqSnapshot>* snaps;
+    size_t common_pages;
+    uint32_t n_particles;
+    uint32_t n_heads;
+    uint32_t n_kv_heads;
+    uint32_t head_dim;
+    uint32_t tpp;
+    uint32_t p_groups;
+    const float* queries;
+    float inv_sqrt_d;
+    float* out_attn;
+};
+
+void gqa_tiled_worker(size_t start, size_t end, void* raw) {
+    auto* ctx = static_cast<GqaTask*>(raw);
+    const size_t hd = ctx->head_dim;
+    const uint32_t group = ctx->n_heads / ctx->n_kv_heads;
+    std::vector<float> o_buf(4u * hd, 0.0f);
+
+    for (size_t idx = start; idx < end; ++idx) {
+        const uint32_t h = static_cast<uint32_t>(idx / ctx->p_groups);
+        const uint32_t pg = static_cast<uint32_t>(idx % ctx->p_groups);
+        const uint32_t p_base = pg * 4u;
+        const uint32_t p_cnt = std::min(4u, ctx->n_particles - p_base);
+        const size_t kv_off = static_cast<size_t>(h / group) * hd;
+
+        const float* q_ptrs[4]{};
+        float m[4]{-std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity(),
+                   -std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity()};
+        float l[4]{0.0f, 0.0f, 0.0f, 0.0f};
+        for (uint32_t k = 0; k < p_cnt; ++k) {
+            q_ptrs[k] = ctx->queries + (static_cast<size_t>(p_base + k) * ctx->n_heads + h) * hd;
+        }
+        std::memset(o_buf.data(), 0, static_cast<size_t>(p_cnt) * hd * sizeof(float));
+
+        const auto& shared_pids = (*ctx->snaps)[0].page_ids;
+        if (p_cnt == 4u) {
+            for (size_t p = 0; p < ctx->common_pages; ++p) {
+                const uint32_t pid = shared_pids[p];
+                for (uint32_t s = 0; s < ctx->tpp; ++s) {
+                    const float* kp = ctx->pool->key_slot(pid, s) + kv_off;
+                    const float* vp = ctx->pool->val_slot(pid, s) + kv_off;
+                    float sc[4];
+                    esmc_flash_tile::dot4(q_ptrs[0], q_ptrs[1], q_ptrs[2], q_ptrs[3], kp, hd, sc);
+                    sc[0] *= ctx->inv_sqrt_d;
+                    sc[1] *= ctx->inv_sqrt_d;
+                    sc[2] *= ctx->inv_sqrt_d;
+                    sc[3] *= ctx->inv_sqrt_d;
+                    esmc_flash_tile::online_update4(
+                        sc, vp, hd, m, l,
+                        o_buf.data(), o_buf.data() + hd,
+                        o_buf.data() + 2u * hd, o_buf.data() + 3u * hd);
+                }
+            }
+        } else {
+            for (size_t p = 0; p < ctx->common_pages; ++p) {
+                const uint32_t pid = shared_pids[p];
+                for (uint32_t s = 0; s < ctx->tpp; ++s) {
+                    const float* kp = ctx->pool->key_slot(pid, s) + kv_off;
+                    const float* vp = ctx->pool->val_slot(pid, s) + kv_off;
+                    for (uint32_t k = 0; k < p_cnt; ++k) {
+                        const float sc = esmc_flash_tile::dot1(q_ptrs[k], kp, hd) * ctx->inv_sqrt_d;
+                        esmc_flash_tile::online_update1(sc, vp, hd, m[k], l[k], o_buf.data() + k * hd);
+                    }
+                }
+            }
+        }
+
+        for (uint32_t k = 0; k < p_cnt; ++k) {
+            const SeqSnapshot& sn = (*ctx->snaps)[p_base + k];
+            float* ok = o_buf.data() + k * hd;
+            for (size_t p = ctx->common_pages; p < sn.page_ids.size(); ++p) {
+                const uint32_t pid = sn.page_ids[p];
+                const uint32_t limit = std::min(ctx->tpp, sn.num_tokens - static_cast<uint32_t>(p * ctx->tpp));
+                for (uint32_t s = 0; s < limit; ++s) {
+                    const float* kp = ctx->pool->key_slot(pid, s) + kv_off;
+                    const float* vp = ctx->pool->val_slot(pid, s) + kv_off;
+                    const float sc = esmc_flash_tile::dot1(q_ptrs[k], kp, hd) * ctx->inv_sqrt_d;
+                    esmc_flash_tile::online_update1(sc, vp, hd, m[k], l[k], ok);
+                }
+            }
+            float* dst = ctx->out_attn + (static_cast<size_t>(p_base + k) * ctx->n_heads + h) * hd;
+            if (l[k] > 0.0f) {
+                const float inv_l = 1.0f / l[k];
+                for (size_t d = 0; d < hd; ++d) dst[d] = ok[d] * inv_l;
+            } else {
+                std::memset(dst, 0, hd * sizeof(float));
+            }
+        }
+    }
+}
+
+}
+
+extern "C" esmc_status_t esmc_flash_decode_gqa_batched(
+    const esmc_kv_pool_t* pool, const uint32_t* seq_ids, uint32_t n_particles,
+    uint32_t n_heads, uint32_t n_kv_heads, uint32_t head_dim,
+    const float* queries, float inv_sqrt_d, float* out_attn, esmc_flash_telemetry_t* out_tel) {
+    if (!pool || !seq_ids || n_particles == 0 || !queries || !out_attn ||
+        n_heads == 0 || n_kv_heads == 0 || head_dim == 0 || (n_heads % n_kv_heads) != 0) {
+        return ESMC_ERR_INVALID_ARG;
+    }
+    std::vector<SeqSnapshot> snaps;
+    uint32_t kv_dim = 0, tpp = 0;
+    if (!snapshot_seqs(pool, seq_ids, n_particles, snaps, &kv_dim, &tpp)) return ESMC_ERR_INVALID_ARG;
+    if (kv_dim != n_kv_heads * head_dim) return ESMC_ERR_INVALID_ARG;
+
+    const size_t common_pages = find_common_prefix_pages(snaps, tpp);
+    const uint32_t p_groups = (n_particles + 3u) / 4u;
+    const size_t total_tasks = static_cast<size_t>(n_heads) * p_groups;
+    GqaTask task{pool, &snaps, common_pages, n_particles, n_heads, n_kv_heads, head_dim,
+                 tpp, p_groups, queries, inv_sqrt_d, out_attn};
+    esmc_status_t rc = ESMC_OK;
+    if (total_tasks > 1u) rc = esmc_parallel_for(total_tasks, 1u, gqa_tiled_worker, &task);
+    else gqa_tiled_worker(0u, 1u, &task);
+    fill_telemetry(snaps, common_pages, out_tel);
+    return rc;
 }
 
 extern "C" esmc_status_t esmc_flash_decode_batched(
     const esmc_kv_pool_t* pool, const uint32_t* seq_ids, uint32_t n_particles,
     const float* queries, float inv_sqrt_d, float* out_attn, esmc_flash_telemetry_t* out_tel) {
-    if (!pool || !seq_ids || n_particles == 0 || !queries || !out_attn) return ESMC_ERR_INVALID_ARG;
-    std::vector<SeqSnapshot> snaps;
-    uint32_t hd = 0, tpp = 0;
-    if (!snapshot_seqs(pool, seq_ids, n_particles, snaps, &hd, &tpp)) return ESMC_ERR_INVALID_ARG;
-
-    size_t min_full = snaps[0].num_tokens / tpp;
-    for (uint32_t i = 1; i < n_particles; ++i) {
-        min_full = std::min(min_full, static_cast<size_t>(snaps[i].num_tokens / tpp));
-    }
-    size_t common_pages = 0;
-    while (common_pages < min_full) {
-        const uint32_t pid = snaps[0].page_ids[common_pages];
-        bool ok = true;
-        for (uint32_t i = 1; i < n_particles; ++i) {
-            if (snaps[i].page_ids[common_pages] != pid) { ok = false; break; }
-        }
-        if (!ok) break;
-        ++common_pages;
-    }
-
-    std::vector<uint32_t> shared(snaps[0].page_ids.begin(), snaps[0].page_ids.begin() + common_pages);
-    std::vector<float> m_all(n_particles, -std::numeric_limits<float>::infinity());
-    std::vector<float> l_all(n_particles, 0.0f);
-    std::vector<float> o_all(static_cast<size_t>(n_particles) * hd, 0.0f);
-
-    if (common_pages > 0) {
-        const size_t n_threads = std::max<size_t>(1u, esmc_pool_num_threads());
-        const size_t n_chunks = (common_pages >= 4u) ? std::min(common_pages, n_threads) : 1u;
-        const size_t chunk_pages = (common_pages + n_chunks - 1u) / n_chunks;
-        std::vector<SplitKState> chunks(n_chunks);
-        PrefixCtx pctx{pool, &shared, n_particles, hd, tpp, queries, inv_sqrt_d, chunk_pages, &chunks};
-        if (n_chunks > 1u) esmc_parallel_for(n_chunks, 1u, prefix_chunk_worker, &pctx);
-        else prefix_chunk_worker(0u, 1u, &pctx);
-        for (size_t c = 0; c < n_chunks; ++c) {
-            for (uint32_t i = 0; i < n_particles; ++i) {
-                merge_state(chunks[c].m[i], chunks[c].l[i], chunks[c].o.data() + i * hd,
-                            hd, m_all[i], l_all[i], o_all.data() + i * hd);
-            }
-        }
-    }
-
-    TailCtx tctx{pool, &snaps, common_pages, hd, tpp, queries, inv_sqrt_d, &m_all, &l_all, &o_all, out_attn};
-    esmc_parallel_for(n_particles, 4u, tail_worker, &tctx);
-
-    if (out_tel) {
-        uint64_t unshared = 0, tail_loads = 0;
-        for (const auto& sn : snaps) {
-            unshared += sn.page_ids.size();
-            tail_loads += (sn.page_ids.size() - common_pages);
-        }
-        const uint64_t total = static_cast<uint64_t>(common_pages) + tail_loads;
-        out_tel->shared_prefix_pages = common_pages;
-        out_tel->total_page_loads = total;
-        out_tel->unshared_page_loads = unshared;
-        out_tel->prefix_page_read_reduction_pct =
-            unshared > 0 ? 100.0 * (1.0 - static_cast<double>(total) / static_cast<double>(unshared)) : 0.0;
-    }
-    return ESMC_OK;
+    if (!pool) return ESMC_ERR_INVALID_ARG;
+    return esmc_flash_decode_gqa_batched(
+        pool, seq_ids, n_particles, 1u, 1u, pool->head_dim, queries, inv_sqrt_d, out_attn, out_tel);
 }
 
 extern "C" esmc_status_t esmc_flash_decode_reference(
@@ -265,7 +209,7 @@ extern "C" esmc_status_t esmc_flash_decode_reference(
         std::vector<float> scores(sn.num_tokens);
         float max_s = -std::numeric_limits<float>::infinity();
         for (uint32_t t = 0; t < sn.num_tokens; ++t) {
-            const float s = dot_f32(q, pool->key_slot(sn.page_ids[t / tpp], t % tpp), hd) * inv_sqrt_d;
+            const float s = esmc_flash_tile::dot1(q, pool->key_slot(sn.page_ids[t / tpp], t % tpp), hd) * inv_sqrt_d;
             scores[t] = s;
             if (s > max_s) max_s = s;
         }
