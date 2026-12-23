@@ -30,14 +30,18 @@ LIB_SRCS := \
   core/kv/kv_pool.cpp \
   core/kv/radix_paged_kv.cpp \
   core/semantic/persistent_env.cpp \
-  core/semantic/typed_automaton.cpp
+  core/semantic/typed_automaton.cpp \
+  core/gguf/gguf_parser.cpp \
+  core/gguf/gguf_mmap.cpp \
+  core/gguf/quant_gemv.cpp
 
 TEST_SRCS := \
   core/tests/test_main.cpp \
   core/tests/test_abi.cpp \
   core/tests/test_smc_convergence.cpp \
   core/tests/test_kv_cache.cpp \
-  core/tests/test_semantic.cpp
+  core/tests/test_semantic.cpp \
+  core/tests/test_gguf.cpp
 
 BENCH_SRCS := \
   core/bench/bench_runner.cpp
