@@ -20,6 +20,7 @@ from .semantic import (
     PersistentEnv,
 )
 from .smc import ExactSMCEngine, log_softmax_valid
+from .sse_stream import build_sse_payload
 
 _DEFAULT_TOOLS = ("calc", "search", "summarize")
 MAX_BODY_BYTES = 1024 * 1024
@@ -220,8 +221,19 @@ def _make_handler(hmac_key: bytes) -> type[BaseHTTPRequestHandler]:
                 text, cert, meta = _run_smc_inference(
                     prompt, model_name, tools, n_particles, seed, hmac_key
                 )
-                now = int(time.time())
                 headers = {"X-ExactSMC-Merkle-Root": cert["merkle_root"]}
+                if self.path == "/v1/chat/completions" and body.get("stream") is True:
+                    payload = build_sse_payload(text, model_name, cert, meta)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                    self.send_header("Cache-Control", "no-cache")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.send_header("Connection", "close")
+                    self.send_header("X-ExactSMC-Merkle-Root", cert["merkle_root"])
+                    self.end_headers()
+                    self.wfile.write(payload)
+                    return
+                now = int(time.time())
                 choice: dict[str, Any] = (
                     {"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}
                     if self.path == "/v1/chat/completions"

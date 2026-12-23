@@ -220,6 +220,40 @@ esmc_status_t esmc_metal_bench_gemm_mma(
     uint32_t bench_iters,
     double* out_effective_gbs);
 
+typedef struct esmc_metal_resident_layer_t esmc_metal_resident_layer_t;
+
+esmc_status_t esmc_metal_resident_layer_create(
+    size_t dim,
+    size_t kv_dim,
+    size_t ffn_dim,
+    float rms_eps,
+    const float* rms1_w,
+    const float* rms2_w,
+    const void* w_q_q8,
+    const void* w_k_q8,
+    const void* w_v_q8,
+    const void* w_gate_q8,
+    const void* w_up_q8,
+    const void* w_down_q8,
+    esmc_metal_resident_layer_t** out_layer);
+
+void esmc_metal_resident_layer_destroy(esmc_metal_resident_layer_t* layer);
+
+esmc_status_t esmc_metal_resident_layer_step(
+    esmc_metal_resident_layer_t* layer,
+    const float* x,
+    float* out_y,
+    float* out_k,
+    float* out_v);
+
+esmc_status_t esmc_metal_resident_layer_bench(
+    esmc_metal_resident_layer_t* layer,
+    const float* x,
+    float* out_y,
+    uint32_t warmup_iters,
+    uint32_t bench_iters,
+    double* out_avg_us);
+
 #ifdef __cplusplus
 }
 #endif

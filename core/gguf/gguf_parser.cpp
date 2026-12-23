@@ -62,6 +62,12 @@ bool tensor_byte_size(esmc_ggml_type_t type, uint64_t elems, uint64_t* out_bytes
             }
             *out_bytes = (elems / 32u) * 18u;
             return true;
+        case ESMC_GGML_Q5_0:
+            if (elems % 32u != 0 || (elems / 32u) > std::numeric_limits<uint64_t>::max() / 22u) {
+                return false;
+            }
+            *out_bytes = (elems / 32u) * 22u;
+            return true;
         case ESMC_GGML_Q8_0:
             if (elems % 32u != 0 || (elems / 32u) > std::numeric_limits<uint64_t>::max() / 34u) {
                 return false;
@@ -73,6 +79,12 @@ bool tensor_byte_size(esmc_ggml_type_t type, uint64_t elems, uint64_t* out_bytes
                 return false;
             }
             *out_bytes = (elems / 256u) * 144u;
+            return true;
+        case ESMC_GGML_Q5_K:
+            if (elems % 256u != 0 || (elems / 256u) > std::numeric_limits<uint64_t>::max() / 176u) {
+                return false;
+            }
+            *out_bytes = (elems / 256u) * 176u;
             return true;
         case ESMC_GGML_Q6_K:
             if (elems % 256u != 0 || (elems / 256u) > std::numeric_limits<uint64_t>::max() / 210u) {
