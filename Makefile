@@ -33,7 +33,9 @@ LIB_SRCS := \
   core/semantic/typed_automaton.cpp \
   core/gguf/gguf_parser.cpp \
   core/gguf/gguf_mmap.cpp \
-  core/gguf/quant_gemv.cpp
+  core/gguf/quant_gemv.cpp \
+  core/model/transformer_ops.cpp \
+  core/model/gguf_transformer.cpp
 
 TEST_SRCS := \
   core/tests/test_main.cpp \
@@ -41,7 +43,8 @@ TEST_SRCS := \
   core/tests/test_smc_convergence.cpp \
   core/tests/test_kv_cache.cpp \
   core/tests/test_semantic.cpp \
-  core/tests/test_gguf.cpp
+  core/tests/test_gguf.cpp \
+  core/tests/test_transformer.cpp
 
 BENCH_SRCS := \
   core/bench/bench_runner.cpp

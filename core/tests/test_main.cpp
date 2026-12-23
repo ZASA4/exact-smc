@@ -10,6 +10,7 @@ int test_smc_convergence();
 int test_kv_cache();
 int test_semantic();
 int test_gguf();
+int test_transformer();
 
 struct TestCase {
     std::string name;
@@ -41,6 +42,7 @@ int main() {
     register_test("kv/zero_copy_cow_and_simd", test_kv_cache);
     register_test("semantic/env_bitmask_and_soundness", test_semantic);
     register_test("gguf/mmap_fuzz_and_quant_gemv", test_gguf);
+    register_test("model/quant_transformer_kv_parity", test_transformer);
 
     int failed = 0;
     for (const auto& tc : registry()) {
