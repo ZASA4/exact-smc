@@ -124,6 +124,58 @@ esmc_status_t esmc_metal_bench_gemm(
     uint32_t bench_iters,
     double* out_effective_gbs);
 
+esmc_status_t esmc_metal_gemv_fused_qkv_q8_0(
+    const void* w_q,
+    const void* w_k,
+    const void* w_v,
+    const float* x,
+    float* out_q,
+    float* out_k,
+    float* out_v,
+    size_t q_rows,
+    size_t kv_rows,
+    size_t cols);
+
+esmc_status_t esmc_metal_gemv_fused_qkv_q4_k(
+    const void* w_q,
+    const void* w_k,
+    const void* w_v,
+    const float* x,
+    float* out_q,
+    float* out_k,
+    float* out_v,
+    size_t q_rows,
+    size_t kv_rows,
+    size_t cols);
+
+esmc_status_t esmc_metal_gemv_fused_swiglu_q8_0(
+    const void* w_gate,
+    const void* w_up,
+    const float* x,
+    float* out_y,
+    size_t rows,
+    size_t cols);
+
+esmc_status_t esmc_metal_gemv_fused_swiglu_q4_k(
+    const void* w_gate,
+    const void* w_up,
+    const float* x,
+    float* out_y,
+    size_t rows,
+    size_t cols);
+
+esmc_status_t esmc_metal_bench_fused_swiglu(
+    esmc_metal_quant_t quant,
+    const void* w_gate,
+    const void* w_up,
+    const float* x,
+    float* out_y,
+    size_t rows,
+    size_t cols,
+    uint32_t warmup_iters,
+    uint32_t bench_iters,
+    double* out_gbs);
+
 #ifdef __cplusplus
 }
 #endif

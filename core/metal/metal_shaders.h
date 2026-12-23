@@ -3,5 +3,6 @@
 
 #include "metal_shaders_basic.h"
 #include "metal_shaders_kquant.h"
+#include "metal_shaders_fused.h"
 
 #endif

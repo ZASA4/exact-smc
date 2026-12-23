@@ -22,6 +22,8 @@ MetalRuntime& get_runtime() {
             std::string combined = esmc_metal_shaders::kBasicMslSource;
             combined += "\n";
             combined += esmc_metal_shaders::kKquantMslSource;
+            combined += "\n";
+            combined += esmc_metal_shaders::kFusedMslSource;
             NSString* src = [NSString stringWithUTF8String:combined.c_str()];
             id<MTLLibrary> lib = [dev newLibraryWithSource:src options:nil error:&err];
             if (lib == nil || err != nil) return;
@@ -46,6 +48,18 @@ MetalRuntime& get_runtime() {
                 if (fn_m == nil) return;
                 rt.gemm_pso[i] = [dev newComputePipelineStateWithFunction:fn_m error:&err];
                 if (rt.gemm_pso[i] == nil || err != nil) return;
+            }
+            auto load_pso = [&](NSString* fn_name, __strong id<MTLComputePipelineState>& out_pso) -> bool {
+                id<MTLFunction> fn = [lib newFunctionWithName:fn_name];
+                if (fn == nil) return false;
+                out_pso = [dev newComputePipelineStateWithFunction:fn error:&err];
+                return out_pso != nil && err == nil;
+            };
+            if (!load_pso(@"gemv_fused_qkv_q8_0", rt.fused_qkv_q8_pso) ||
+                !load_pso(@"gemv_fused_qkv_q4_k", rt.fused_qkv_q4k_pso) ||
+                !load_pso(@"gemv_fused_swiglu_q8_0", rt.fused_swiglu_q8_pso) ||
+                !load_pso(@"gemv_fused_swiglu_q4_k", rt.fused_swiglu_q4k_pso)) {
+                return;
             }
             id<MTLCommandQueue> q = [dev newCommandQueue];
             if (q == nil) return;
@@ -187,10 +201,10 @@ extern "C" esmc_status_t esmc_metal_ctx_dispatch(esmc_metal_ctx_t* ctx, uint32_t
         [enc setBuffer:ctx->buf_x offset:0 atIndex:1];
         [enc setBuffer:ctx->buf_y offset:0 atIndex:2];
         [enc setBytes:&params length:sizeof(params) atIndex:3];
-        const NSUInteger num_tgs = static_cast<NSUInteger>((ctx->rows + 7u) / 8u);
+        const NSUInteger num_tgs = static_cast<NSUInteger>((ctx->rows + 1u) / 2u);
         for (uint32_t i = 0; i < repeat_count; ++i) {
             [enc dispatchThreadgroups:MTLSizeMake(num_tgs, 1, 1)
-                threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
+                threadsPerThreadgroup:MTLSizeMake(64, 1, 1)];
         }
         [enc endEncoding];
         [cmd commit];

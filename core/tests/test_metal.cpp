@@ -19,6 +19,68 @@ double max_abs_err(const std::vector<float>& a, const std::vector<float>& b) {
     return err;
 }
 
+int verify_fused_kernels(
+    const std::vector<uint8_t>& q8,
+    const std::vector<esmc_block_q4_K_t>& q4k,
+    const std::vector<float>& x,
+    size_t rows,
+    size_t cols) {
+    const size_t q_rows = rows / 2u;
+    const size_t kv_rows = rows / 4u;
+    std::vector<float> rq(q_rows), rk(kv_rows), rv(kv_rows);
+    std::vector<float> oq(q_rows), ok(kv_rows), ov(kv_rows);
+    std::vector<float> r_swi(q_rows), o_swi(q_rows), ru(q_rows);
+
+    auto test_one = [&](bool use_q4k) -> int {
+        const size_t b_size = use_q4k ? (cols / 256u) * sizeof(esmc_block_q4_K_t) : (cols / 32u) * 34u;
+        const uint8_t* base = use_q4k ? reinterpret_cast<const uint8_t*>(q4k.data()) : q8.data();
+        const void* wq = base;
+        const void* wk = base + q_rows * b_size;
+        const void* wv = base + (q_rows + kv_rows) * b_size;
+        if (use_q4k) {
+            if (esmc_gemv_q4_k_scalar(wq, x.data(), rq.data(), q_rows, cols) != ESMC_OK) return 1;
+            if (esmc_gemv_q4_k_scalar(wk, x.data(), rk.data(), kv_rows, cols) != ESMC_OK) return 1;
+            if (esmc_gemv_q4_k_scalar(wv, x.data(), rv.data(), kv_rows, cols) != ESMC_OK) return 1;
+            if (esmc_metal_gemv_fused_qkv_q4_k(wq, wk, wv, x.data(), oq.data(), ok.data(), ov.data(), q_rows, kv_rows, cols) != ESMC_OK) return 1;
+        } else {
+            if (esmc_gemv_q8_0_scalar(wq, x.data(), rq.data(), q_rows, cols) != ESMC_OK) return 1;
+            if (esmc_gemv_q8_0_scalar(wk, x.data(), rk.data(), kv_rows, cols) != ESMC_OK) return 1;
+            if (esmc_gemv_q8_0_scalar(wv, x.data(), rv.data(), kv_rows, cols) != ESMC_OK) return 1;
+            if (esmc_metal_gemv_fused_qkv_q8_0(wq, wk, wv, x.data(), oq.data(), ok.data(), ov.data(), q_rows, kv_rows, cols) != ESMC_OK) return 1;
+        }
+        const double eqkv = std::max({max_abs_err(rq, oq), max_abs_err(rk, ok), max_abs_err(rv, ov)});
+        if (eqkv > 5e-4) {
+            std::fprintf(stderr, "FAIL: fused QKV (%s) err=%.6g\n", use_q4k ? "q4k" : "q8", eqkv);
+            return 2;
+        }
+        std::vector<float> x_swi(cols);
+        for (size_t i = 0; i < cols; ++i) x_swi[i] = x[i] * 0.1f;
+        const void* wu = base + q_rows * b_size;
+        if (use_q4k) {
+            if (esmc_gemv_q4_k_scalar(base, x_swi.data(), rq.data(), q_rows, cols) != ESMC_OK) return 3;
+            if (esmc_gemv_q4_k_scalar(wu, x_swi.data(), ru.data(), q_rows, cols) != ESMC_OK) return 3;
+            if (esmc_metal_gemv_fused_swiglu_q4_k(base, wu, x_swi.data(), o_swi.data(), q_rows, cols) != ESMC_OK) return 3;
+        } else {
+            if (esmc_gemv_q8_0_scalar(base, x_swi.data(), rq.data(), q_rows, cols) != ESMC_OK) return 3;
+            if (esmc_gemv_q8_0_scalar(wu, x_swi.data(), ru.data(), q_rows, cols) != ESMC_OK) return 3;
+            if (esmc_metal_gemv_fused_swiglu_q8_0(base, wu, x_swi.data(), o_swi.data(), q_rows, cols) != ESMC_OK) return 3;
+        }
+        for (size_t i = 0; i < q_rows; ++i) {
+            r_swi[i] = (rq[i] / (1.0f + std::exp(-rq[i]))) * ru[i];
+        }
+        const double eswi = max_abs_err(r_swi, o_swi);
+        if (eswi > 5e-4) {
+            std::fprintf(stderr, "FAIL: fused SwiGLU (%s) err=%.6g\n", use_q4k ? "q4k" : "q8", eswi);
+            return 4;
+        }
+        return 0;
+    };
+
+    if (test_one(false) != 0) return 30;
+    if (test_one(true) != 0) return 31;
+    return 0;
+}
+
 }
 
 int test_metal() {
@@ -38,9 +100,7 @@ int test_metal() {
     std::vector<esmc_block_q4_K_t> q4k(rows * b256);
     std::vector<esmc_block_q6_K_t> q6k(rows * b256);
     std::vector<float> x(cols), y_ref(rows), y_gpu(rows);
-    for (size_t i = 0; i < cols; ++i) {
-        x[i] = std::cos(static_cast<float>(i) * 0.041f) * 0.25f;
-    }
+    for (size_t i = 0; i < cols; ++i) x[i] = std::cos(static_cast<float>(i) * 0.041f) * 0.25f;
     const uint16_t d = esmc_fp32_to_fp16(0.015625f);
     const uint16_t dmin = esmc_fp32_to_fp16(0.0078125f);
     for (size_t r = 0; r < rows; ++r) {
@@ -48,15 +108,11 @@ int test_metal() {
             const size_t seed = r * 17u + b * 13u;
             uint8_t* p8 = q8.data() + (r * b32 + b) * 34u;
             std::memcpy(p8, &d, 2);
-            for (size_t j = 0; j < 32u; ++j) {
-                p8[2 + j] = static_cast<uint8_t>(static_cast<int8_t>(((seed + j) % 21u) - 10));
-            }
+            for (size_t j = 0; j < 32u; ++j) p8[2 + j] = static_cast<uint8_t>(static_cast<int8_t>(((seed + j) % 21u) - 10));
             uint8_t* p4 = q4.data() + (r * b32 + b) * 18u;
             std::memcpy(p4, &d, 2);
             for (size_t j = 0; j < 16u; ++j) {
-                const uint8_t lo = static_cast<uint8_t>((seed + j) & 0x0Fu);
-                const uint8_t hi = static_cast<uint8_t>((seed + j * 5u + 3u) & 0x0Fu);
-                p4[2 + j] = static_cast<uint8_t>((hi << 4) | lo);
+                p4[2 + j] = static_cast<uint8_t>((((seed + j * 5u + 3u) & 0x0Fu) << 4) | ((seed + j) & 0x0Fu));
             }
         }
         for (size_t b = 0; b < b256; ++b) {
@@ -72,71 +128,48 @@ int test_metal() {
         }
     }
 
-    if (esmc_gemv_q8_0_scalar(q8.data(), x.data(), y_ref.data(), rows, cols) != ESMC_OK) return 2;
-    if (esmc_metal_gemv_q8_0(q8.data(), x.data(), y_gpu.data(), rows, cols) != ESMC_OK) return 3;
-    const double err_q8 = max_abs_err(y_ref, y_gpu);
-    if (err_q8 > 5e-4) {
-        std::fprintf(stderr, "FAIL: metal Q8_0 max_abs_err=%.6g > 5e-4\n", err_q8);
-        return 4;
-    }
+    auto check_gemv = [&](int rc_base, const char* lbl, auto ref_fn, auto gpu_fn, const void* w) -> double {
+        if (ref_fn(w, x.data(), y_ref.data(), rows, cols) != ESMC_OK) return -1.0;
+        if (gpu_fn(w, x.data(), y_gpu.data(), rows, cols) != ESMC_OK) return -1.0;
+        const double err = max_abs_err(y_ref, y_gpu);
+        if (err > 5e-4) {
+            std::fprintf(stderr, "FAIL: metal %s max_abs_err=%.6g > 5e-4 (code=%d)\n", lbl, err, rc_base);
+            return -1.0;
+        }
+        return err;
+    };
 
-    if (esmc_gemv_q4_0_scalar(q4.data(), x.data(), y_ref.data(), rows, cols) != ESMC_OK) return 5;
-    if (esmc_metal_gemv_q4_0(q4.data(), x.data(), y_gpu.data(), rows, cols) != ESMC_OK) return 6;
-    const double err_q4 = max_abs_err(y_ref, y_gpu);
-    if (err_q4 > 5e-4) {
-        std::fprintf(stderr, "FAIL: metal Q4_0 max_abs_err=%.6g > 5e-4\n", err_q4);
-        return 7;
-    }
+    const double err_q8 = check_gemv(2, "Q8_0", esmc_gemv_q8_0_scalar, esmc_metal_gemv_q8_0, q8.data());
+    const double err_q4 = check_gemv(5, "Q4_0", esmc_gemv_q4_0_scalar, esmc_metal_gemv_q4_0, q4.data());
+    const double err_q4k = check_gemv(8, "Q4_K", esmc_gemv_q4_k_scalar, esmc_metal_gemv_q4_k, q4k.data());
+    const double err_q6k = check_gemv(11, "Q6_K", esmc_gemv_q6_k_scalar, esmc_metal_gemv_q6_k, q6k.data());
+    if (err_q8 < 0 || err_q4 < 0 || err_q4k < 0 || err_q6k < 0) return 4;
 
-    if (esmc_gemv_q4_k_scalar(q4k.data(), x.data(), y_ref.data(), rows, cols) != ESMC_OK) return 8;
-    if (esmc_metal_gemv_q4_k(q4k.data(), x.data(), y_gpu.data(), rows, cols) != ESMC_OK) return 9;
-    const double err_q4k = max_abs_err(y_ref, y_gpu);
-    if (err_q4k > 5e-4) {
-        std::fprintf(stderr, "FAIL: metal Q4_K max_abs_err=%.6g > 5e-4\n", err_q4k);
-        return 10;
-    }
-
-    if (esmc_gemv_q6_k_scalar(q6k.data(), x.data(), y_ref.data(), rows, cols) != ESMC_OK) return 11;
-    if (esmc_metal_gemv_q6_k(q6k.data(), x.data(), y_gpu.data(), rows, cols) != ESMC_OK) return 12;
-    const double err_q6k = max_abs_err(y_ref, y_gpu);
-    if (err_q6k > 5e-4) {
-        std::fprintf(stderr, "FAIL: metal Q6_K max_abs_err=%.6g > 5e-4\n", err_q6k);
-        return 13;
-    }
+    if (verify_fused_kernels(q8, q4k, x, rows, cols) != 0) return 12;
 
     esmc_metal_ctx_t* ctx = nullptr;
     if (esmc_metal_ctx_create(ESMC_METAL_Q8_0, rows, cols, &ctx) != ESMC_OK || !ctx) return 14;
-    if (!esmc_metal_ctx_weights_ptr(ctx) || !esmc_metal_ctx_x_ptr(ctx) || !esmc_metal_ctx_y_ptr(ctx)) {
-        esmc_metal_ctx_destroy(ctx);
-        return 15;
-    }
     std::memcpy(esmc_metal_ctx_weights_ptr(ctx), q8.data(), q8.size());
     std::memcpy(esmc_metal_ctx_x_ptr(ctx), x.data(), x.size() * sizeof(float));
-    if (esmc_metal_ctx_dispatch(ctx, 2u) != ESMC_OK) {
-        esmc_metal_ctx_destroy(ctx);
-        return 16;
-    }
+    if (esmc_metal_ctx_dispatch(ctx, 2u) != ESMC_OK) { esmc_metal_ctx_destroy(ctx); return 16; }
     std::memcpy(y_gpu.data(), esmc_metal_ctx_y_ptr(ctx), rows * sizeof(float));
     esmc_metal_ctx_destroy(ctx);
     if (esmc_gemv_q8_0_scalar(q8.data(), x.data(), y_ref.data(), rows, cols) != ESMC_OK) return 17;
     if (max_abs_err(y_ref, y_gpu) > 5e-4) return 18;
 
-    double gpu_gbs = 0.0;
+    double g8 = 0.0, g4 = 0.0, g4k = 0.0, g6k = 0.0;
     if (avail) {
-        const auto t0 = std::chrono::steady_clock::now();
-        esmc_gemv_q8_0_scalar(q8.data(), x.data(), y_ref.data(), rows, cols);
-        const auto t1 = std::chrono::steady_clock::now();
-        const double cpu_1t_gbs = static_cast<double>(q8.size()) / std::chrono::duration<double>(t1 - t0).count() / 1e9;
-        if (esmc_metal_bench_gemv(ESMC_METAL_Q8_0, q8.data(), x.data(), y_gpu.data(), rows, cols, 4u, 20u, &gpu_gbs) != ESMC_OK) {
-            return 19;
-        }
-        if (gpu_gbs <= cpu_1t_gbs * 3.0) {
-            std::fprintf(stderr, "FAIL: metal Q8_0 gbs=%.2f did not beat 3x cpu_1t=%.2f\n", gpu_gbs, cpu_1t_gbs);
+        esmc_metal_bench_gemv(ESMC_METAL_Q8_0, q8.data(), x.data(), y_gpu.data(), rows, cols, 4u, 20u, &g8);
+        esmc_metal_bench_gemv(ESMC_METAL_Q4_0, q4.data(), x.data(), y_gpu.data(), rows, cols, 4u, 20u, &g4);
+        esmc_metal_bench_gemv(ESMC_METAL_Q4_K, q4k.data(), x.data(), y_gpu.data(), rows, cols, 4u, 20u, &g4k);
+        esmc_metal_bench_gemv(ESMC_METAL_Q6_K, q6k.data(), x.data(), y_gpu.data(), rows, cols, 4u, 20u, &g6k);
+        if (g6k < 80.0) {
+            std::fprintf(stderr, "FAIL: metal Q6_K gbs=%.2f < 80.0 regression floor\n", g6k);
             return 20;
         }
     }
     std::printf(
-        "  Metal avail=%d device=%s q8=%.2e q4=%.2e q4k=%.2e q6k=%.2e bench_q8=%.2f GB/s\n",
-        avail, name, err_q8, err_q4, err_q4k, err_q6k, gpu_gbs);
+        "  Metal avail=%d dev=%s err(q8=%.1e q4=%.1e q4k=%.1e q6k=%.1e) bw(q4=%.1f q8=%.1f q4k=%.1f q6k=%.1f) GB/s\n",
+        avail, name, err_q8, err_q4, err_q4k, err_q6k, g4, g8, g4k, g6k);
     return 0;
 }

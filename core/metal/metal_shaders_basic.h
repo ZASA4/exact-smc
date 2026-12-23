@@ -12,6 +12,12 @@ struct GemvParams {
     uint blocks_per_row;
 };
 
+struct FusedQkvParams {
+    uint q_rows;
+    uint kv_rows;
+    uint blocks_per_row;
+};
+
 struct GemmParams {
     uint rows;
     uint blocks_per_row;
@@ -19,7 +25,7 @@ struct GemmParams {
     uint cols;
 };
 
-inline float dot_q8_blk_tg(const device uchar* blk_u8, threadgroup const float4* sx4) {
+inline float dot_q8_blk_dev(const device uchar* blk_u8, const device float4* xv) {
     const float d = float(as_type<half>(*reinterpret_cast<const device ushort*>(blk_u8)));
     const device ushort* blk = reinterpret_cast<const device ushort*>(blk_u8 + 2u);
     float bsum = 0.0f;
@@ -34,12 +40,12 @@ inline float dot_q8_blk_tg(const device uchar* blk_u8, threadgroup const float4*
         const float4 q1 = float4(
             float(char(w2 & 0xFFu)), float(char(w2 >> 8)),
             float(char(w3 & 0xFFu)), float(char(w3 >> 8)));
-        bsum = fma(dot(q0, sx4[j * 2u]), 1.0f, fma(dot(q1, sx4[j * 2u + 1u]), 1.0f, bsum));
+        bsum = fma(dot(q0, xv[j * 2u]), 1.0f, fma(dot(q1, xv[j * 2u + 1u]), 1.0f, bsum));
     }
     return d * bsum;
 }
 
-inline float dot_q4_blk_tg(const device uchar* blk_u8, threadgroup const float4* sx4) {
+inline float dot_q4_blk_dev(const device uchar* blk_u8, const device float4* xv) {
     const float d = float(as_type<half>(*reinterpret_cast<const device ushort*>(blk_u8)));
     const device ushort* blk = reinterpret_cast<const device ushort*>(blk_u8 + 2u);
     float bsum = 0.0f;
@@ -54,7 +60,7 @@ inline float dot_q4_blk_tg(const device uchar* blk_u8, threadgroup const float4*
         const float4 vhi = float4(
             float(int(q0 >> 4) - 8), float(int(q1 >> 4) - 8),
             float(int(q2 >> 4) - 8), float(int(q3 >> 4) - 8));
-        bsum += dot(vlo, sx4[j]) + dot(vhi, sx4[j + 4u]);
+        bsum += dot(vlo, xv[j]) + dot(vhi, xv[j + 4u]);
     }
     return d * bsum;
 }
@@ -65,36 +71,19 @@ kernel void gemv_q8_0_kernel(
     device float* y [[buffer(2)]],
     constant GemvParams& params [[buffer(3)]],
     uint tg_id [[threadgroup_position_in_grid]],
-    uint tid [[thread_index_in_threadgroup]],
     uint simd_id [[simdgroup_index_in_threadgroup]],
     uint lane_id [[thread_index_in_simdgroup]]) {
-    threadgroup float sx[2048];
-    const uint row = tg_id * 8u + simd_id;
-    const bool active = (row < params.rows);
+    const uint row = tg_id * 2u + simd_id;
+    if (row >= params.rows) return;
     const uint blocks = params.blocks_per_row;
-    const device uchar* row_ptr = weights + (ulong(active ? row : 0u) * ulong(blocks) * 34ul);
+    const device uchar* row_ptr = weights + (ulong(row) * ulong(blocks) * 34ul);
+    const device float4* x4 = reinterpret_cast<const device float4*>(x);
     float acc = 0.0f;
-    for (uint base_b = 0u; base_b < blocks; base_b += 64u) {
-        const uint tile_b = min(64u, blocks - base_b);
-        const uint tile_elems = tile_b * 32u;
-        const ulong x_base = ulong(base_b) * 32ul;
-        for (uint idx = tid; idx < tile_elems; idx += 256u) {
-            sx[idx] = x[x_base + idx];
-        }
-        threadgroup_barrier(mem_flags::mem_threadgroup);
-        if (active) {
-            for (uint b = lane_id; b < tile_b; b += 32u) {
-                acc += dot_q8_blk_tg(
-                    row_ptr + ulong(base_b + b) * 34ul,
-                    reinterpret_cast<threadgroup const float4*>(sx + b * 32u));
-            }
-        }
-        threadgroup_barrier(mem_flags::mem_threadgroup);
+    for (uint b = lane_id; b < blocks; b += 32u) {
+        acc += dot_q8_blk_dev(row_ptr + ulong(b) * 34ul, x4 + ulong(b) * 8ul);
     }
     const float sum = simd_sum(acc);
-    if (active && lane_id == 0u) {
-        y[row] = sum;
-    }
+    if (lane_id == 0u) y[row] = sum;
 }
 
 kernel void gemv_q4_0_kernel(
@@ -103,36 +92,19 @@ kernel void gemv_q4_0_kernel(
     device float* y [[buffer(2)]],
     constant GemvParams& params [[buffer(3)]],
     uint tg_id [[threadgroup_position_in_grid]],
-    uint tid [[thread_index_in_threadgroup]],
     uint simd_id [[simdgroup_index_in_threadgroup]],
     uint lane_id [[thread_index_in_simdgroup]]) {
-    threadgroup float sx[2048];
-    const uint row = tg_id * 8u + simd_id;
-    const bool active = (row < params.rows);
+    const uint row = tg_id * 2u + simd_id;
+    if (row >= params.rows) return;
     const uint blocks = params.blocks_per_row;
-    const device uchar* row_ptr = weights + (ulong(active ? row : 0u) * ulong(blocks) * 18ul);
+    const device uchar* row_ptr = weights + (ulong(row) * ulong(blocks) * 18ul);
+    const device float4* x4 = reinterpret_cast<const device float4*>(x);
     float acc = 0.0f;
-    for (uint base_b = 0u; base_b < blocks; base_b += 64u) {
-        const uint tile_b = min(64u, blocks - base_b);
-        const uint tile_elems = tile_b * 32u;
-        const ulong x_base = ulong(base_b) * 32ul;
-        for (uint idx = tid; idx < tile_elems; idx += 256u) {
-            sx[idx] = x[x_base + idx];
-        }
-        threadgroup_barrier(mem_flags::mem_threadgroup);
-        if (active) {
-            for (uint b = lane_id; b < tile_b; b += 32u) {
-                acc += dot_q4_blk_tg(
-                    row_ptr + ulong(base_b + b) * 18ul,
-                    reinterpret_cast<threadgroup const float4*>(sx + b * 32u));
-            }
-        }
-        threadgroup_barrier(mem_flags::mem_threadgroup);
+    for (uint b = lane_id; b < blocks; b += 32u) {
+        acc += dot_q4_blk_dev(row_ptr + ulong(b) * 18ul, x4 + ulong(b) * 8ul);
     }
     const float sum = simd_sum(acc);
-    if (active && lane_id == 0u) {
-        y[row] = sum;
-    }
+    if (lane_id == 0u) y[row] = sum;
 }
 
 kernel void gemm_q8_0_batch(

@@ -16,6 +16,12 @@ struct GemvParams {
     uint32_t blocks_per_row;
 };
 
+struct FusedQkvParams {
+    uint32_t q_rows;
+    uint32_t kv_rows;
+    uint32_t blocks_per_row;
+};
+
 struct GemmParams {
     uint32_t rows;
     uint32_t blocks_per_row;
@@ -55,6 +61,10 @@ struct MetalRuntime {
     id<MTLCommandQueue> queue = nil;
     id<MTLComputePipelineState> gemv_pso[4]{nil, nil, nil, nil};
     id<MTLComputePipelineState> gemm_pso[4]{nil, nil, nil, nil};
+    id<MTLComputePipelineState> fused_qkv_q8_pso = nil;
+    id<MTLComputePipelineState> fused_qkv_q4k_pso = nil;
+    id<MTLComputePipelineState> fused_swiglu_q8_pso = nil;
+    id<MTLComputePipelineState> fused_swiglu_q4k_pso = nil;
     std::mutex mu;
 };
 
