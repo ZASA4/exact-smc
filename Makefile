@@ -36,6 +36,7 @@ LIB_SRCS := \
   core/kv/attention_kernel.cpp \
   core/kv/kv_pool.cpp \
   core/kv/radix_paged_kv.cpp \
+  core/kv/flash_decode.cpp \
   core/semantic/persistent_env.cpp \
   core/semantic/typed_automaton.cpp \
   core/gguf/gguf_parser.cpp \
@@ -63,7 +64,8 @@ TEST_SRCS := \
   core/tests/test_gemv_mt.cpp \
   core/tests/test_metal.cpp \
   core/tests/test_kquants_tok.cpp \
-  core/tests/test_pcec.cpp
+  core/tests/test_pcec.cpp \
+  core/tests/test_flash_decode.cpp
 
 BENCH_SRCS := \
   core/bench/bench_runner.cpp
