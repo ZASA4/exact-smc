@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, ubuntu-latest]
+        os: [macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository
@@ -26,4 +26,6 @@ jobs:
         run: python3 -m pip install --upgrade pytest
 
       - name: Run 8-gate verification suite
+        env:
+          PYTHONPATH: runtime
         run: ./scripts/verify.sh

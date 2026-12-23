@@ -64,10 +64,12 @@ mkdir -p benchmarks
 if [[ -x "./build/bench_runner" ]]; then
   ./build/bench_runner benchmarks/latest.json
   "$PYTHON" -c '
-import json, sys
+import json
 with open("benchmarks/latest.json") as f:
     d = json.load(f)
 assert d.get("kv_zero_copy_bytes_copied") == 0, f"expected 0 bytes copied, got {d}"
+assert d.get("semantic_adversarial_violation_rate") == 0.0, f"semantic violation > 0: {d}"
+assert d.get("lyapunov_bounded") is True, f"lyapunov unbounded: {d}"
 print("G8 PASS:", json.dumps(d))
 '
 else
