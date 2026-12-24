@@ -28,6 +28,16 @@ int esmc_ed25519_verify(
     const uint8_t pk[32],
     const uint8_t sig[64]);
 
+// Deterministic randomized linear combination batch verifier for K Ed25519 signatures.
+// Returns 1 if all K signatures are valid, 0 otherwise (writing first invalid index if non-null).
+int esmc_ed25519_verify_batch(
+    const uint8_t* const* msgs,
+    const size_t* msg_lens,
+    const uint8_t* const* pks,
+    const uint8_t* const* sigs,
+    size_t count,
+    size_t* out_first_invalid_idx);
+
 #ifdef __cplusplus
 }
 #endif

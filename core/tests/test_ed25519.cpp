@@ -124,10 +124,47 @@ int test_ed25519() {
     if (rejected != 500) {
         std::fprintf(stderr, "FAIL: Ed25519 rejected %d/500\n", rejected); return 8;
     }
-    const auto t0 = std::chrono::steady_clock::now();
-    for (int i = 0; i < 10; ++i) esmc_ed25519_verify(cert.merkle_root, 32, pk, sig);
-    const auto t1 = std::chrono::steady_clock::now();
-    const double vus = std::chrono::duration<double, std::micro>(t1 - t0).count() / 10.0;
-    std::printf("  Ed25519 RFC8032(v1,v2,v3)=PASS tamper_rejected=%d/500 verify=%.1fus\n", rejected, vus);
+
+    // Batch verification: K=16 distinct PCEC receipts + 1-bit tamper in every single slot.
+    constexpr size_t kBatch = 16;
+    uint8_t b_pks[kBatch][32], b_sks[kBatch][64], b_sigs[kBatch][64], b_msgs[kBatch][32];
+    const uint8_t* m_ptrs[kBatch]; size_t m_lens[kBatch];
+    const uint8_t* pk_ptrs[kBatch]; const uint8_t* sig_ptrs[kBatch];
+    for (size_t i = 0; i < kBatch; ++i) {
+        uint8_t s[32]; for (int j = 0; j < 32; ++j) { s[j] = uint8_t(i * 19u + j * 3u + 1u); b_msgs[i][j] = uint8_t(i * 7u + j); }
+        esmc_ed25519_keypair(s, b_pks[i], b_sks[i]);
+        esmc_ed25519_sign(b_msgs[i], 32, b_sks[i], b_sigs[i]);
+        m_ptrs[i] = b_msgs[i]; m_lens[i] = 32; pk_ptrs[i] = b_pks[i]; sig_ptrs[i] = b_sigs[i];
+    }
+    size_t first_bad = 999;
+    if (esmc_ed25519_verify_batch(m_ptrs, m_lens, pk_ptrs, sig_ptrs, kBatch, &first_bad) != 1) {
+        std::fprintf(stderr, "FAIL: Ed25519 batch16 valid rejected\n"); return 9;
+    }
+    for (size_t victim = 0; victim < kBatch; ++victim) {
+        uint8_t bad_sig[64]; std::memcpy(bad_sig, b_sigs[victim], 64);
+        bad_sig[victim & 63u] ^= 1u;
+        const uint8_t* saved = sig_ptrs[victim];
+        sig_ptrs[victim] = bad_sig;
+        first_bad = 999;
+        const int ok = esmc_ed25519_verify_batch(m_ptrs, m_lens, pk_ptrs, sig_ptrs, kBatch, &first_bad);
+        sig_ptrs[victim] = saved;
+        if (ok != 0 || first_bad != victim) {
+            std::fprintf(stderr, "FAIL: Ed25519 batch16 victim=%zu ok=%d first_bad=%zu\n", victim, ok, first_bad);
+            return 10;
+        }
+    }
+
+    const auto ts0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < 20; ++i) esmc_ed25519_sign(cert.merkle_root, 32, sk, sig);
+    const auto ts1 = std::chrono::steady_clock::now();
+    for (int i = 0; i < 20; ++i) esmc_ed25519_verify(cert.merkle_root, 32, pk, sig);
+    const auto ts2 = std::chrono::steady_clock::now();
+    for (int i = 0; i < 5; ++i) esmc_ed25519_verify_batch(m_ptrs, m_lens, pk_ptrs, sig_ptrs, kBatch, &first_bad);
+    const auto ts3 = std::chrono::steady_clock::now();
+    const double sus = std::chrono::duration<double, std::micro>(ts1 - ts0).count() / 20.0;
+    const double vus = std::chrono::duration<double, std::micro>(ts2 - ts1).count() / 20.0;
+    const double bus = std::chrono::duration<double, std::micro>(ts3 - ts2).count() / (5.0 * double(kBatch));
+    std::printf("  Ed25519 RFC8032(v1,v2,v3)=PASS tamper=500/500 batch16=16/16 sign=%.1fus verify=%.1fus batch/sig=%.1fus\n",
+                sus, vus, bus);
     return 0;
 }

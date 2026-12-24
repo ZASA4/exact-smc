@@ -63,7 +63,8 @@ LIB_SRCS := \
   core/memory/lyapunov_fast_state.cpp \
   core/pcec/sha256_merkle.cpp \
   core/pcec/sha512.cpp \
-  core/pcec/ed25519.cpp
+  core/pcec/ed25519.cpp \
+  core/pcec/ed25519_batch.cpp
 
 SAN_SRCS := $(LIB_SRCS) core/metal/metal_fallback.cpp core/metal/metal_fused_fallback.cpp core/metal/metal_mma_fallback.cpp core/metal/metal_resident_fallback.cpp core/metal/metal_flash_fallback.cpp core/metal/metal_gpu_graph_fallback.cpp
 

@@ -13,6 +13,7 @@ from exact_smc.pcec import (
     ed25519_verify,
     sha256_bytes,
     sign_pcec_ed25519,
+    verify_pcec_batch_ed25519,
     verify_pcec_ed25519,
 )
 from exact_smc.server import create_server
@@ -66,3 +67,24 @@ def test_pcec_ed25519_server_verify() -> None:
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_pcec_ed25519_batch16_verify() -> None:
+    receipts = []
+    for i in range(16):
+        seed = bytes([(i * 13 + j) & 0xFF for j in range(32)])
+        pk, sk = ed25519_keypair(seed)
+        leaves = [sha256_bytes(f"batch-{i}-leaf-{k}".encode()) for k in range(6)]
+        cert = build_pcec(leaves)
+        sig_hex = sign_pcec_ed25519(cert, sk)
+        receipts.append((cert, pk.hex(), sig_hex))
+    ok, idx = verify_pcec_batch_ed25519(receipts)
+    assert ok is True and idx == 16
+    for victim in range(16):
+        bad_list = list(receipts)
+        c, p, s = bad_list[victim]
+        raw = bytearray(bytes.fromhex(s))
+        raw[victim] ^= 0x01
+        bad_list[victim] = (c, p, bytes(raw).hex())
+        ok_b, idx_b = verify_pcec_batch_ed25519(bad_list)
+        assert ok_b is False and idx_b == victim

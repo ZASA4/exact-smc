@@ -71,6 +71,15 @@ def _lib() -> ctypes.CDLL:
             ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint8 * 32, ctypes.c_uint8 * 64
         ]
         lib.esmc_ed25519_verify.restype = ctypes.c_int
+        lib.esmc_ed25519_verify_batch.argtypes = [
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(ctypes.c_size_t),
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.c_size_t,
+            ctypes.POINTER(ctypes.c_size_t),
+        ]
+        lib.esmc_ed25519_verify_batch.restype = ctypes.c_int
         lib.esmc_pcec_sign_ed25519.argtypes = [
             ctypes.POINTER(PcecStruct), ctypes.c_uint8 * 64, ctypes.c_uint8 * 64
         ]
@@ -186,6 +195,52 @@ def ed25519_verify(msg: bytes, pk: bytes, sig: bytes) -> bool:
     ctypes.memmove(sig_b, sig, 64)
     mbuf = ctypes.create_string_buffer(msg, len(msg)) if msg else None
     return bool(_lib().esmc_ed25519_verify(mbuf, len(msg), pk_b, sig_b))
+
+
+def ed25519_verify_batch(
+    items: Sequence[tuple[bytes, bytes, bytes]],
+) -> tuple[bool, int]:
+    """Batch-verify (msg, pk, sig) tuples. Returns (all_valid, first_invalid_idx)."""
+    count = len(items)
+    if count == 0:
+        return True, 0
+    msg_bufs, pk_bufs, sig_bufs = [], [], []
+    msg_ptrs = (ctypes.c_void_p * count)()
+    msg_lens = (ctypes.c_size_t * count)()
+    pk_ptrs = (ctypes.c_void_p * count)()
+    sig_ptrs = (ctypes.c_void_p * count)()
+    for i, (msg, pk, sig) in enumerate(items):
+        if len(pk) != 32 or len(sig) != 64:
+            return False, i
+        mb = ctypes.create_string_buffer(msg, len(msg)) if msg else None
+        pb = ctypes.create_string_buffer(pk, 32)
+        sb = ctypes.create_string_buffer(sig, 64)
+        msg_bufs.append(mb)
+        pk_bufs.append(pb)
+        sig_bufs.append(sb)
+        msg_ptrs[i] = ctypes.cast(mb, ctypes.c_void_p) if mb else None
+        msg_lens[i] = len(msg)
+        pk_ptrs[i] = ctypes.cast(pb, ctypes.c_void_p)
+        sig_ptrs[i] = ctypes.cast(sb, ctypes.c_void_p)
+    first_bad = ctypes.c_size_t(count)
+    ok = _lib().esmc_ed25519_verify_batch(
+        msg_ptrs, msg_lens, pk_ptrs, sig_ptrs, count, ctypes.byref(first_bad)
+    )
+    return bool(ok), int(first_bad.value)
+
+
+def verify_pcec_batch_ed25519(
+    receipts: Sequence[tuple[dict[str, str], str, str]],
+) -> tuple[bool, int]:
+    items: list[tuple[bytes, bytes, bytes]] = []
+    for i, (cert_dict, pk_hex, sig_hex) in enumerate(receipts):
+        try:
+            cert = _dict_to_struct(cert_dict)
+            pk, sig = bytes.fromhex(pk_hex), bytes.fromhex(sig_hex)
+        except (KeyError, ValueError):
+            return False, i
+        items.append((bytes(cert.merkle_root), pk, sig))
+    return ed25519_verify_batch(items)
 
 
 def sign_pcec_ed25519(cert_dict: dict[str, str], sk: bytes) -> str:
