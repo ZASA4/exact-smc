@@ -58,6 +58,27 @@ def _lib() -> ctypes.CDLL:
             ctypes.c_size_t,
         ]
         lib.esmc_pcec_verify.restype = ctypes.c_int
+
+        lib.esmc_ed25519_keypair.argtypes = [
+            ctypes.c_uint8 * 32, ctypes.c_uint8 * 32, ctypes.c_uint8 * 64
+        ]
+        lib.esmc_ed25519_keypair.restype = ctypes.c_int
+        lib.esmc_ed25519_sign.argtypes = [
+            ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint8 * 64, ctypes.c_uint8 * 64
+        ]
+        lib.esmc_ed25519_sign.restype = ctypes.c_int
+        lib.esmc_ed25519_verify.argtypes = [
+            ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint8 * 32, ctypes.c_uint8 * 64
+        ]
+        lib.esmc_ed25519_verify.restype = ctypes.c_int
+        lib.esmc_pcec_sign_ed25519.argtypes = [
+            ctypes.POINTER(PcecStruct), ctypes.c_uint8 * 64, ctypes.c_uint8 * 64
+        ]
+        lib.esmc_pcec_sign_ed25519.restype = ctypes.c_int
+        lib.esmc_pcec_verify_ed25519.argtypes = [
+            ctypes.POINTER(PcecStruct), ctypes.c_uint8 * 32, ctypes.c_uint8 * 64
+        ]
+        lib.esmc_pcec_verify_ed25519.restype = ctypes.c_int
         _BOUND = True
     return lib
 
@@ -136,3 +157,54 @@ def load_pcec(path: str | Path) -> dict[str, str]:
     if not isinstance(data, dict):
         raise ValueError("certificate JSON must be an object")
     return {str(k): str(v) for k, v in data.items()}
+
+
+def ed25519_keypair(seed: bytes) -> tuple[bytes, bytes]:
+    if len(seed) != 32:
+        raise ValueError("seed must be 32 bytes")
+    s, pk, sk = (ctypes.c_uint8 * 32)(), (ctypes.c_uint8 * 32)(), (ctypes.c_uint8 * 64)()
+    ctypes.memmove(s, seed, 32)
+    check_status(_lib().esmc_ed25519_keypair(s, pk, sk), "esmc_ed25519_keypair")
+    return bytes(pk), bytes(sk)
+
+
+def ed25519_sign(msg: bytes, sk: bytes) -> bytes:
+    if len(sk) != 64:
+        raise ValueError("sk must be 64 bytes")
+    sk_b, sig = (ctypes.c_uint8 * 64)(), (ctypes.c_uint8 * 64)()
+    ctypes.memmove(sk_b, sk, 64)
+    mbuf = ctypes.create_string_buffer(msg, len(msg)) if msg else None
+    check_status(_lib().esmc_ed25519_sign(mbuf, len(msg), sk_b, sig), "esmc_ed25519_sign")
+    return bytes(sig)
+
+
+def ed25519_verify(msg: bytes, pk: bytes, sig: bytes) -> bool:
+    if len(pk) != 32 or len(sig) != 64:
+        return False
+    pk_b, sig_b = (ctypes.c_uint8 * 32)(), (ctypes.c_uint8 * 64)()
+    ctypes.memmove(pk_b, pk, 32)
+    ctypes.memmove(sig_b, sig, 64)
+    mbuf = ctypes.create_string_buffer(msg, len(msg)) if msg else None
+    return bool(_lib().esmc_ed25519_verify(mbuf, len(msg), pk_b, sig_b))
+
+
+def sign_pcec_ed25519(cert_dict: dict[str, str], sk: bytes) -> str:
+    cert = _dict_to_struct(cert_dict)
+    sk_b, sig = (ctypes.c_uint8 * 64)(), (ctypes.c_uint8 * 64)()
+    ctypes.memmove(sk_b, sk, 64)
+    check_status(_lib().esmc_pcec_sign_ed25519(ctypes.byref(cert), sk_b, sig), "esmc_pcec_sign_ed25519")
+    return bytes(sig).hex()
+
+
+def verify_pcec_ed25519(cert_dict: dict[str, str], pk_hex: str, sig_hex: str) -> bool:
+    try:
+        cert = _dict_to_struct(cert_dict)
+        pk, sig = bytes.fromhex(pk_hex), bytes.fromhex(sig_hex)
+    except (KeyError, ValueError):
+        return False
+    if len(pk) != 32 or len(sig) != 64:
+        return False
+    pk_b, sig_b = (ctypes.c_uint8 * 32)(), (ctypes.c_uint8 * 64)()
+    ctypes.memmove(pk_b, pk, 32)
+    ctypes.memmove(sig_b, sig, 64)
+    return bool(_lib().esmc_pcec_verify_ed25519(ctypes.byref(cert), pk_b, sig_b))

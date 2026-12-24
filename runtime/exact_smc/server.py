@@ -11,7 +11,7 @@ from typing import Any
 from .abi import abi_version, query_hw_caps
 from .memory import LyapunovFastState
 from .metal import metal_available, metal_device_name
-from .pcec import DEFAULT_HMAC_KEY, build_pcec, sha256_bytes, verify_pcec
+from .pcec import DEFAULT_HMAC_KEY, build_pcec, sha256_bytes, verify_pcec, verify_pcec_ed25519
 from .semantic import (
     ESMC_TOK_EOF,
     ESMC_TOK_TOOL_CALL,
@@ -192,7 +192,12 @@ def _make_handler(hmac_key: bytes) -> type[BaseHTTPRequestHandler]:
                         self._send_json(400, {"error": "missing_pcec_certificate"})
                         return
                     t0 = time.perf_counter_ns()
-                    valid = verify_pcec(cert, hmac_key=hmac_key)
+                    pk_hex = body.get("ed25519_public_key")
+                    sig_hex = body.get("ed25519_signature")
+                    if isinstance(pk_hex, str) and isinstance(sig_hex, str):
+                        valid = verify_pcec_ed25519(cert, pk_hex, sig_hex)
+                    else:
+                        valid = verify_pcec(cert, hmac_key=hmac_key)
                     verify_us = (time.perf_counter_ns() - t0) / 1000.0
                     self._send_json(200, {"valid": bool(valid), "verify_us": round(verify_us, 3)})
                     return

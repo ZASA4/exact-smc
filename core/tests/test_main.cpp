@@ -18,6 +18,7 @@ int test_gemv_mt();
 int test_metal();
 int test_kquants_tok();
 int test_pcec();
+int test_ed25519();
 int test_flash_decode();
 int test_gemm_batch();
 int test_twisted_smc();
@@ -65,6 +66,7 @@ int main() {
     register_test("metal/unified_memory_gemv_parity", test_metal);
     register_test("gguf/kquants_and_tokenizer", test_kquants_tok);
     register_test("pcec/sha256_merkle_tamper", test_pcec);
+    register_test("crypto/ed25519_rfc8032_and_tamper", test_ed25519);
     register_test("kv/flash_decode_shared_prefix", test_flash_decode);
     register_test("gemm/batched_multi_particle_parity", test_gemm_batch);
     register_test("smc/twisted_unbiased_telescoping", test_twisted_smc);

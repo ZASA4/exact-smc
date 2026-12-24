@@ -56,7 +56,9 @@ LIB_SRCS := \
   core/model/gguf_transformer.cpp \
   core/model/batched_decode.cpp \
   core/memory/lyapunov_fast_state.cpp \
-  core/pcec/sha256_merkle.cpp
+  core/pcec/sha256_merkle.cpp \
+  core/pcec/sha512.cpp \
+  core/pcec/ed25519.cpp
 
 SAN_SRCS := $(LIB_SRCS) core/metal/metal_fallback.cpp core/metal/metal_fused_fallback.cpp core/metal/metal_mma_fallback.cpp core/metal/metal_resident_fallback.cpp core/metal/metal_flash_fallback.cpp core/metal/metal_gpu_graph_fallback.cpp
 
@@ -75,6 +77,7 @@ TEST_SRCS := \
   core/tests/test_metal.cpp \
   core/tests/test_kquants_tok.cpp \
   core/tests/test_pcec.cpp \
+  core/tests/test_ed25519.cpp \
   core/tests/test_flash_decode.cpp \
   core/tests/test_gemm_batch.cpp \
   core/tests/test_twisted_smc.cpp \

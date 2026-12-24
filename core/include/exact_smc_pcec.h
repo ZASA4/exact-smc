@@ -44,6 +44,16 @@ int esmc_pcec_verify(
     const uint8_t* hmac_key,
     size_t key_len);
 
+esmc_status_t esmc_pcec_sign_ed25519(
+    const esmc_pcec_t* cert,
+    const uint8_t ed25519_sk[64],
+    uint8_t out_sig[64]);
+
+int esmc_pcec_verify_ed25519(
+    const esmc_pcec_t* cert,
+    const uint8_t ed25519_pk[32],
+    const uint8_t sig[64]);
+
 #ifdef __cplusplus
 }
 #endif

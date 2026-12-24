@@ -1,4 +1,5 @@
 #include "exact_smc_pcec.h"
+#include "exact_smc_ed25519.h"
 
 #include <cstring>
 
@@ -219,4 +220,36 @@ extern "C" int esmc_pcec_verify(
     if (!ct_equal32(root, cert->merkle_root)) return 0;
     if (esmc_hmac_sha256(hmac_key, key_len, root, 32, tag) != ESMC_OK) return 0;
     return ct_equal32(tag, cert->auth_tag);
+}
+
+extern "C" esmc_status_t esmc_pcec_sign_ed25519(
+    const esmc_pcec_t* cert, const uint8_t ed25519_sk[64], uint8_t out_sig[64]) {
+    if (!cert || !ed25519_sk || !out_sig) return ESMC_ERR_INVALID_ARG;
+    uint8_t leaves[6][32];
+    std::memcpy(leaves[0], cert->gguf_header_sha256, 32);
+    std::memcpy(leaves[1], cert->semantic_policy_sha256, 32);
+    std::memcpy(leaves[2], cert->smc_config_hash, 32);
+    std::memcpy(leaves[3], cert->ess_resampling_trace_hash, 32);
+    std::memcpy(leaves[4], cert->output_token_ids_hash, 32);
+    std::memcpy(leaves[5], cert->lyapunov_state_hash, 32);
+    uint8_t root[32];
+    compute_merkle_root(leaves, root);
+    if (!ct_equal32(root, cert->merkle_root)) return ESMC_ERR_NUMERICAL;
+    return esmc_ed25519_sign(root, 32, ed25519_sk, out_sig);
+}
+
+extern "C" int esmc_pcec_verify_ed25519(
+    const esmc_pcec_t* cert, const uint8_t ed25519_pk[32], const uint8_t sig[64]) {
+    if (!cert || !ed25519_pk || !sig) return 0;
+    uint8_t leaves[6][32];
+    std::memcpy(leaves[0], cert->gguf_header_sha256, 32);
+    std::memcpy(leaves[1], cert->semantic_policy_sha256, 32);
+    std::memcpy(leaves[2], cert->smc_config_hash, 32);
+    std::memcpy(leaves[3], cert->ess_resampling_trace_hash, 32);
+    std::memcpy(leaves[4], cert->output_token_ids_hash, 32);
+    std::memcpy(leaves[5], cert->lyapunov_state_hash, 32);
+    uint8_t root[32];
+    compute_merkle_root(leaves, root);
+    if (!ct_equal32(root, cert->merkle_root)) return 0;
+    return esmc_ed25519_verify(root, 32, ed25519_pk, sig);
 }
