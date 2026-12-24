@@ -36,6 +36,7 @@ LIB_SRCS := \
   core/smc/twisted_potential.cpp \
   core/smc/speculative_smc.cpp \
   core/smc/tree_speculative.cpp \
+  core/smc/tree_adaptive_draft.cpp \
   core/kv/attention_kernel.cpp \
   core/kv/kv_pool.cpp \
   core/kv/radix_paged_kv.cpp \

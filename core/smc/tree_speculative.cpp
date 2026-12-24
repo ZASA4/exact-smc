@@ -64,36 +64,26 @@ extern "C" esmc_status_t esmc_tree_masked_attention(
     for (uint32_t i = 0; i < m; ++i) {
         const uint64_t amask = tree->ancestor_mask[i];
         for (uint32_t h = 0; h < n_heads; ++h) {
-            const uint32_t kvh = h / group;
-            const size_t kv_off = size_t(kvh) * head_dim;
+            const size_t kv_off = size_t(h / group) * head_dim;
             const float* q = tree_q + (size_t(i) * n_heads + h) * head_dim;
             float max_s = -std::numeric_limits<float>::infinity();
             for (uint32_t t = 0; t < prefix_len; ++t) {
                 const float* k = prefix_k + size_t(t) * kv_dim + kv_off;
                 float s = 0.0f;
                 for (uint32_t d = 0; d < head_dim; ++d) s += q[d] * k[d];
-                scores[t] = s * inv_sqrt_d;
-                max_s = std::max(max_s, scores[t]);
+                scores[t] = s * inv_sqrt_d; max_s = std::max(max_s, scores[t]);
             }
             for (uint32_t j = 0; j < m; ++j) {
-                if (((amask >> j) & 1ULL) == 0ULL) {
-                    scores[prefix_len + j] = -std::numeric_limits<float>::infinity();
-                    continue;
-                }
+                if (((amask >> j) & 1ULL) == 0ULL) { scores[prefix_len + j] = -std::numeric_limits<float>::infinity(); continue; }
                 const float* k = tree_k + size_t(j) * kv_dim + kv_off;
                 float s = 0.0f;
                 for (uint32_t d = 0; d < head_dim; ++d) s += q[d] * k[d];
-                scores[prefix_len + j] = s * inv_sqrt_d;
-                max_s = std::max(max_s, scores[prefix_len + j]);
+                scores[prefix_len + j] = s * inv_sqrt_d; max_s = std::max(max_s, scores[prefix_len + j]);
             }
             double denom = 0.0;
             for (uint32_t t = 0; t < prefix_len + m; ++t) {
-                if (std::isfinite(scores[t])) {
-                    scores[t] = float(std::exp(double(scores[t] - max_s)));
-                    denom += scores[t];
-                } else {
-                    scores[t] = 0.0f;
-                }
+                if (std::isfinite(scores[t])) { scores[t] = float(std::exp(double(scores[t] - max_s))); denom += scores[t]; }
+                else scores[t] = 0.0f;
             }
             float* dst = out_attn + (size_t(i) * n_heads + h) * head_dim;
             std::fill(dst, dst + head_dim, 0.0f);
@@ -131,7 +121,7 @@ extern "C" esmc_status_t esmc_tree_spec_smc_step(
     res.final_log_psi = cur_psi;
 
     std::vector<float> p_probs(vocab_size, 0.0f), safe_logits(vocab_size, 0.0f);
-    std::vector<double> q_eff(vocab_size, 0.0);
+    std::vector<double> q_tested(vocab_size, 0.0);
     std::vector<uint32_t> children;
     children.reserve(ESMC_TREE_MAX_NODES);
 
@@ -166,7 +156,6 @@ extern "C" esmc_status_t esmc_tree_spec_smc_step(
         }
 
         children.clear();
-        std::fill(q_eff.begin(), q_eff.end(), 0.0);
         for (uint32_t c = 0; c < tree->num_nodes; ++c) {
             if (tree->parent[c] == static_cast<int32_t>(cur)) children.push_back(c);
         }
@@ -183,19 +172,27 @@ extern "C" esmc_status_t esmc_tree_spec_smc_step(
             break;
         }
 
-        // Exact multi-branch speculative acceptance: deduplicate distinct child tokens.
+        // Sequential multi-child rejection sampling in descending draft probability order.
+        // Without-replacement exact acceptance assigns mass p[tok] once per unique drafted token,
+        // leaving exact residual max(0, p - q_tested) for any uncovered tokens.
+        std::sort(children.begin(), children.end(), [&](uint32_t a, uint32_t b) {
+            const double qa = std::isfinite(node_draft_q[a]) ? double(node_draft_q[a]) : 0.0;
+            const double qb = std::isfinite(node_draft_q[b]) ? double(node_draft_q[b]) : 0.0;
+            return qa > qb;
+        });
+        std::fill(q_tested.begin(), q_tested.end(), 0.0);
         double accept_mass = 0.0;
         std::vector<double> c_mass(children.size(), 0.0);
         for (size_t k = 0; k < children.size(); ++k) {
             const uint32_t c = children[k];
             const uint32_t tok = tree->token_id[c];
-            if (tok >= vocab_size || !vm[tok]) continue;
             const double qk = std::isfinite(node_draft_q[c]) ? std::max(0.0, double(node_draft_q[c])) : 0.0;
-            const double remain = std::max(0.0, double(p_probs[tok]) - q_eff[tok]);
-            const double mk = std::min(remain, qk);
-            c_mass[k] = mk;
-            q_eff[tok] += qk;
-            accept_mass += mk;
+            if (qk <= 0.0 || tok >= vocab_size || !vm[tok]) continue;
+            const double remain = std::max(0.0, double(p_probs[tok]) - q_tested[tok]);
+            if (remain <= 0.0) continue;
+            c_mass[k] = remain;
+            q_tested[tok] += remain;
+            accept_mass += remain;
         }
         accept_mass = std::min(1.0, accept_mass);
         const double u = rng_u01(rng_state);
@@ -215,21 +212,20 @@ extern "C" esmc_status_t esmc_tree_spec_smc_step(
             continue;
         }
 
-        // Rejected all branches at node cur: draw from exact residual norm(max(0, p - q_eff)).
         double res_sum = 0.0;
         uint32_t fallback = 0u; bool have_fb = false;
         for (size_t v = 0; v < vocab_size; ++v) {
             if (!vm[v]) continue;
             const double pv = std::max(0.0, double(p_probs[v]));
             if (!have_fb && pv > 0.0) { fallback = uint32_t(v); have_fb = true; }
-            const double diff = pv - q_eff[v];
+            const double diff = pv - q_tested[v];
             if (diff > 0.0) res_sum += diff;
         }
         const double ur = rng_u01(rng_state) * res_sum;
         double acc = 0.0; uint32_t pick = fallback;
         for (size_t v = 0; v < vocab_size; ++v) {
             if (!vm[v]) continue;
-            const double diff = std::max(0.0, double(p_probs[v])) - q_eff[v];
+            const double diff = std::max(0.0, double(p_probs[v])) - q_tested[v];
             if (diff > 0.0) {
                 pick = uint32_t(v);
                 acc += diff;

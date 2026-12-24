@@ -31,6 +31,18 @@ typedef struct esmc_tree_spec_result_t {
 
 esmc_status_t esmc_tree_build_masks(esmc_spec_tree_t* tree);
 
+// Adaptive depth-6+ multi-branch beam draft tree builder (max_nodes <= 32).
+// Expands top-max_branch children along highest cumulative draft probability paths.
+esmc_status_t esmc_tree_build_adaptive_draft(
+    uint32_t root_token,
+    size_t vocab_size,
+    const float* draft_probs,
+    uint32_t max_depth,
+    uint32_t max_nodes,
+    uint32_t max_branch,
+    esmc_spec_tree_t* out_tree,
+    float* out_node_draft_q);
+
 esmc_status_t esmc_tree_masked_attention(
     const esmc_spec_tree_t* tree,
     uint32_t prefix_len,
@@ -46,9 +58,8 @@ esmc_status_t esmc_tree_masked_attention(
     float* out_attn);
 
 // Exact multi-branch speculative SMC step over a draft tree.
-// node_logits: [num_nodes, vocab_size], node_masks: [num_nodes, vocab_size]
-// node_draft_q: [num_nodes] conditional draft prob q(token_id[c] | parent[c]) for c >= 1.
-// optional node_log_psi: [num_nodes] twist potential log psi at each node.
+// Uses sequential multi-child rejection sampling in descending draft probability order
+// with exact residual max(0, p - q_tested), preserving Exact Twisted SMC unbiasedness.
 esmc_status_t esmc_tree_spec_smc_step(
     const esmc_spec_tree_t* tree,
     size_t vocab_size,

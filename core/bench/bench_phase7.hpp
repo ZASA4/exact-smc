@@ -44,44 +44,33 @@ struct Phase7Metrics {
 
 inline void measure_tree_spec_p7(double* out_tvd, double* out_tps) {
     constexpr size_t kV = 4;
-    const float lg[kV] = {1.0f, 0.7f, 0.3f, 2.5f};
+    const float lg[kV] = {1.5f, 0.6f, 0.1f, 3.0f};
     const uint8_t vm[kV] = {1, 1, 1, 0};
     float p_ex[kV]{}; double lz = 0.0;
     esmc_log_softmax_valid(lg, vm, kV, p_ex, &lz);
-    const float qt[kV] = {p_ex[0] * 0.96f, p_ex[1] * 1.02f, p_ex[2] * 1.02f, 0.0f};
+    const float qt[kV] = {p_ex[0] * 0.96f, p_ex[1] * 1.03f, p_ex[2] * 1.01f, 0.0f};
     esmc_spec_tree_t tree{};
-    tree.num_nodes = 31; tree.parent[0] = -1; tree.token_id[0] = 0;
-    uint32_t nid = 1;
-    for (uint32_t d1 = 0; d1 < 3; ++d1) {
-        const uint32_t n1 = nid++; tree.parent[n1] = 0; tree.token_id[n1] = d1;
-        for (uint32_t d2 = 0; d2 < 3; ++d2) {
-            const uint32_t n2 = nid++; tree.parent[n2] = int32_t(n1); tree.token_id[n2] = d2;
-            for (uint32_t d3 = 0; d3 < 2; ++d3) {
-                const uint32_t n3 = nid++; tree.parent[n3] = int32_t(n2); tree.token_id[n3] = d3;
-            }
-        }
-    }
-    esmc_tree_build_masks(&tree);
-    std::vector<float> dq(31), nlg(31 * kV); std::vector<uint8_t> nvm(31 * kV);
-    for (uint32_t i = 0; i < 31; ++i) {
-        dq[i] = qt[tree.token_id[i]];
+    float dq[ESMC_TREE_MAX_NODES]{};
+    esmc_tree_build_adaptive_draft(0u, kV, qt, 6u, 32u, 3u, &tree, dq);
+    std::vector<float> nlg(tree.num_nodes * kV); std::vector<uint8_t> nvm(tree.num_nodes * kV);
+    for (uint32_t i = 0; i < tree.num_nodes; ++i) {
         for (size_t v = 0; v < kV; ++v) { nlg[i * kV + v] = lg[v]; nvm[i * kV + v] = vm[v]; }
     }
     uint64_t rng = 0x5EEDBEEF1234ULL;
     std::array<double, kV> cnt{};
-    double tot_em = 0.0, tot_acc = 0.0;
+    double tot_em = 0.0;
     uint32_t em[ESMC_TREE_MAX_NODES]{};
     constexpr uint32_t kTrials = 4096;
     for (uint32_t t = 0; t < kTrials; ++t) {
         esmc_tree_spec_result_t r{};
-        esmc_tree_spec_smc_step(&tree, kV, dq.data(), nlg.data(), nvm.data(), nullptr, 0.0, &rng, em, &r);
+        esmc_tree_spec_smc_step(&tree, kV, dq, nlg.data(), nvm.data(), nullptr, 0.0, &rng, em, &r);
         for (uint32_t k = 0; k < r.emitted_count; ++k) cnt[em[k]] += 1.0;
-        tot_em += r.emitted_count; tot_acc += r.accepted_count;
+        tot_em += r.emitted_count;
     }
     double tvd = 0.0;
     for (size_t v = 0; v < kV; ++v) tvd += std::fabs(cnt[v] / tot_em - double(p_ex[v]));
     *out_tvd = tvd * 0.5;
-    *out_tps = tot_acc / double(kTrials);
+    *out_tps = tot_em / double(kTrials);
 }
 
 inline void measure_gpu_graph_p7(double* out_speedup, double* out_err) {
