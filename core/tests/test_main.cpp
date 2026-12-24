@@ -9,6 +9,7 @@ int test_abi_introspection();
 int test_smc_convergence();
 int test_kv_cache();
 int test_kv_quant();
+int test_scheduler();
 int test_semantic();
 int test_grammar();
 int test_trie_mask();
@@ -59,6 +60,7 @@ int main() {
     register_test("smc/convergence_and_stability", test_smc_convergence);
     register_test("kv/zero_copy_cow_and_simd", test_kv_cache);
     register_test("kv/quant_paged_attention_sinks", test_kv_quant);
+    register_test("kv/continuous_radix_scheduler", test_scheduler);
     register_test("semantic/env_bitmask_and_soundness", test_semantic);
     register_test("semantic/ebnf_cfg_incremental", test_grammar);
     register_test("semantic/utf8_trie_mask_128k", test_trie_mask);

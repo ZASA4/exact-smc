@@ -40,6 +40,7 @@ LIB_SRCS := \
   core/kv/kv_pool.cpp \
   core/kv/radix_paged_kv.cpp \
   core/kv/quant_paged_kv.cpp \
+  core/kv/continuous_scheduler.cpp \
   core/kv/flash_decode.cpp \
   core/semantic/persistent_env.cpp \
   core/semantic/typed_automaton.cpp \
@@ -70,6 +71,7 @@ TEST_SRCS := \
   core/tests/test_smc_convergence.cpp \
   core/tests/test_kv_cache.cpp \
   core/tests/test_kv_quant.cpp \
+  core/tests/test_scheduler.cpp \
   core/tests/test_semantic.cpp \
   core/tests/test_grammar.cpp \
   core/tests/test_trie_mask.cpp \
