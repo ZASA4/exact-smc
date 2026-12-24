@@ -31,6 +31,7 @@ LIB_SRCS := \
   core/src/build_info.cpp \
   core/src/hw_caps.cpp \
   core/src/thread_pool.cpp \
+  core/src/metrics_ring.cpp \
   core/smc/log_softmax.cpp \
   core/smc/smc_engine.cpp \
   core/smc/twisted_potential.cpp \
@@ -103,6 +104,7 @@ TEST_SRCS := \
   core/tests/test_chunked_prefill.cpp \
   core/tests/test_adaptive_smc.cpp \
   core/tests/test_kv_swap.cpp \
+  core/tests/test_metrics.cpp \
   core/tests/test_diff_fuzz.cpp
 
 BENCH_SRCS := \

@@ -1,4 +1,4 @@
-"""Zero-dependency OpenAI-compatible HTTP inference server with live PCEC proof headers."""
+"""Zero-dependency OpenAI-compatible HTTP inference server with PCEC proofs and /metrics."""
 
 from __future__ import annotations
 
@@ -11,6 +11,17 @@ from typing import Any
 from .abi import abi_version, query_hw_caps
 from .memory import LyapunovFastState
 from .metal import metal_available, metal_device_name
+from .metrics import (
+    ESMC_CTR_PARTICLES_SPAWNED,
+    ESMC_CTR_PCEC_VERIFICATIONS,
+    ESMC_CTR_TOKENS_GENERATED,
+    ESMC_STAGE_DECODE,
+    ESMC_STAGE_MASK,
+    ESMC_STAGE_PCEC_SIGN,
+    format_prometheus,
+    inc_counter,
+    record_stage_ns,
+)
 from .pcec import DEFAULT_HMAC_KEY, build_pcec, sha256_bytes, verify_pcec, verify_pcec_ed25519
 from .semantic import (
     ESMC_TOK_EOF,
@@ -41,13 +52,10 @@ def _extract_prompt(body: dict[str, Any]) -> str | None:
 
 
 def _run_smc_inference(
-    prompt: str,
-    model_name: str,
-    allowed_tools: list[str],
-    n_particles: int,
-    seed: int,
-    hmac_key: bytes,
+    prompt: str, model_name: str, allowed_tools: list[str],
+    n_particles: int, seed: int, hmac_key: bytes,
 ) -> tuple[str, dict[str, str], dict[str, Any]]:
+    t_inf0 = time.perf_counter_ns()
     policy_tools = sorted(set(allowed_tools) if allowed_tools else set(_DEFAULT_TOOLS))
     vocab_entries: list[tuple[int, int, int, str]] = [
         (idx, ESMC_TOK_TOOL_CALL, ESMC_TYPE_VOID, tool) for idx, tool in enumerate(policy_tools)
@@ -69,11 +77,12 @@ def _run_smc_inference(
             ExactSMCEngine(n_particles=n_particles, ess_tau=0.5, seed=seed) as smc,
             LyapunovFastState(dim=16, alpha=0.99, beta=0.5) as mem,
         ):
+            tm0 = time.perf_counter_ns()
             mask_words = sem.compile_bitmask()
+            record_stage_ns(ESMC_STAGE_MASK, time.perf_counter_ns() - tm0)
             vmask = [(mask_words[v >> 6] >> (v & 63)) & 1 for v in range(len(vocab_entries))]
             probs, lz = log_softmax_valid(base_logits, vmask)
-            log_zs = [lz if math.isfinite(lz) else -1e9 for _ in range(n_particles)]
-            ess = smc.update_weights(log_zs)
+            ess = smc.update_weights([lz if math.isfinite(lz) else -1e9] * n_particles)
             did_res, _ = smc.maybe_resample()
 
             best_idx = max(range(len(probs)), key=lambda i: probs[i])
@@ -94,7 +103,12 @@ def _run_smc_inference(
         sha256_bytes(json.dumps([best_idx]).encode()),
         sha256_bytes(f"{norm:.6f}".encode()),
     ]
+    tp0 = time.perf_counter_ns()
     cert = build_pcec(leaves, hmac_key=hmac_key)
+    record_stage_ns(ESMC_STAGE_PCEC_SIGN, time.perf_counter_ns() - tp0)
+    record_stage_ns(ESMC_STAGE_DECODE, time.perf_counter_ns() - t_inf0)
+    inc_counter(ESMC_CTR_TOKENS_GENERATED, 1)
+    inc_counter(ESMC_CTR_PARTICLES_SPAWNED, n_particles)
     meta = {
         "n_particles": n_particles,
         "ess": ess,
@@ -122,12 +136,11 @@ def _make_handler(hmac_key: bytes) -> type[BaseHTTPRequestHandler]:
         def log_message(self, format: str, *args: object) -> None:
             return
 
-        def _send_json(
-            self, code: int, payload: dict[str, Any], extra_headers: dict[str, str] | None = None
+        def _send_bytes(
+            self, code: int, content_type: str, raw: bytes, extra_headers: dict[str, str] | None = None
         ) -> None:
-            raw = json.dumps(payload).encode("utf-8")
             self.send_response(code)
-            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Connection", "close")
             if extra_headers:
@@ -135,6 +148,11 @@ def _make_handler(hmac_key: bytes) -> type[BaseHTTPRequestHandler]:
                     self.send_header(k, v)
             self.end_headers()
             self.wfile.write(raw)
+
+        def _send_json(
+            self, code: int, payload: dict[str, Any], extra_headers: dict[str, str] | None = None
+        ) -> None:
+            self._send_bytes(code, "application/json", json.dumps(payload).encode("utf-8"), extra_headers)
 
         def _read_json(self) -> tuple[dict[str, Any] | None, int, str]:
             raw_len = self.headers.get("Content-Length")
@@ -158,22 +176,21 @@ def _make_handler(hmac_key: bytes) -> type[BaseHTTPRequestHandler]:
 
         def do_GET(self) -> None:
             try:
+                if self.path == "/metrics":
+                    self._send_bytes(
+                        200, "text/plain; version=0.0.4; charset=utf-8", format_prometheus().encode("utf-8")
+                    )
+                    return
                 if self.path != "/health":
                     self._send_json(404, {"error": "not_found"})
                     return
                 caps = query_hw_caps()
-                self._send_json(
-                    200,
-                    {
-                        "status": "ok",
-                        "abi_version": abi_version(),
-                        "hw_arch": caps["arch_name"],
-                        "neon_enabled": bool(caps["has_neon"]),
-                        "metal_available": metal_available(),
-                        "metal_device": metal_device_name(),
-                        "unified_mem_gb": round(int(caps["unified_mem_bytes"]) / (1024**3), 2),
-                    },
-                )
+                self._send_json(200, {
+                    "status": "ok", "abi_version": abi_version(), "hw_arch": caps["arch_name"],
+                    "neon_enabled": bool(caps["has_neon"]), "metal_available": metal_available(),
+                    "metal_device": metal_device_name(),
+                    "unified_mem_gb": round(int(caps["unified_mem_bytes"]) / (1024**3), 2),
+                })
             except Exception:
                 self._send_json(500, {"error": "internal_error"})
 
@@ -192,13 +209,14 @@ def _make_handler(hmac_key: bytes) -> type[BaseHTTPRequestHandler]:
                         self._send_json(400, {"error": "missing_pcec_certificate"})
                         return
                     t0 = time.perf_counter_ns()
-                    pk_hex = body.get("ed25519_public_key")
-                    sig_hex = body.get("ed25519_signature")
-                    if isinstance(pk_hex, str) and isinstance(sig_hex, str):
-                        valid = verify_pcec_ed25519(cert, pk_hex, sig_hex)
-                    else:
-                        valid = verify_pcec(cert, hmac_key=hmac_key)
+                    pk_hex, sig_hex = body.get("ed25519_public_key"), body.get("ed25519_signature")
+                    valid = (
+                        verify_pcec_ed25519(cert, pk_hex, sig_hex)
+                        if isinstance(pk_hex, str) and isinstance(sig_hex, str)
+                        else verify_pcec(cert, hmac_key=hmac_key)
+                    )
                     verify_us = (time.perf_counter_ns() - t0) / 1000.0
+                    inc_counter(ESMC_CTR_PCEC_VERIFICATIONS, 1)
                     self._send_json(200, {"valid": bool(valid), "verify_us": round(verify_us, 3)})
                     return
 
@@ -223,20 +241,14 @@ def _make_handler(hmac_key: bytes) -> type[BaseHTTPRequestHandler]:
                     self._send_json(400, {"error": "invalid_model"})
                     return
 
-                text, cert, meta = _run_smc_inference(
-                    prompt, model_name, tools, n_particles, seed, hmac_key
-                )
+                text, cert, meta = _run_smc_inference(prompt, model_name, tools, n_particles, seed, hmac_key)
                 headers = {"X-ExactSMC-Merkle-Root": cert["merkle_root"]}
                 if self.path == "/v1/chat/completions" and body.get("stream") is True:
                     payload = build_sse_payload(text, model_name, cert, meta)
-                    self.send_response(200)
-                    self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-                    self.send_header("Cache-Control", "no-cache")
-                    self.send_header("Content-Length", str(len(payload)))
-                    self.send_header("Connection", "close")
-                    self.send_header("X-ExactSMC-Merkle-Root", cert["merkle_root"])
-                    self.end_headers()
-                    self.wfile.write(payload)
+                    self._send_bytes(
+                        200, "text/event-stream; charset=utf-8", payload,
+                        {"Cache-Control": "no-cache", "X-ExactSMC-Merkle-Root": cert["merkle_root"]},
+                    )
                     return
                 now = int(time.time())
                 choice: dict[str, Any] = (
@@ -244,17 +256,13 @@ def _make_handler(hmac_key: bytes) -> type[BaseHTTPRequestHandler]:
                     if self.path == "/v1/chat/completions"
                     else {"index": 0, "text": text, "finish_reason": "stop"}
                 )
-                resp = {
+                self._send_json(200, {
                     "id": f"esmc-{now}",
                     "object": "chat.completion" if self.path == "/v1/chat/completions" else "text_completion",
-                    "created": now,
-                    "model": model_name,
-                    "choices": [choice],
+                    "created": now, "model": model_name, "choices": [choice],
                     "usage": {"prompt_tokens": max(1, len(prompt.split())), "completion_tokens": 1},
-                    "pcec_certificate": cert,
-                    "exact_smc": meta,
-                }
-                self._send_json(200, resp, extra_headers=headers)
+                    "pcec_certificate": cert, "exact_smc": meta,
+                }, extra_headers=headers)
             except Exception:
                 self._send_json(500, {"error": "internal_error"})
 
@@ -267,15 +275,11 @@ class ExactSMCServer(ThreadingHTTPServer):
     request_queue_size = 64
 
 
-def create_server(
-    host: str = "127.0.0.1", port: int = 8080, hmac_key: bytes = DEFAULT_HMAC_KEY
-) -> ExactSMCServer:
+def create_server(host: str = "127.0.0.1", port: int = 8080, hmac_key: bytes = DEFAULT_HMAC_KEY) -> ExactSMCServer:
     return ExactSMCServer((host, port), _make_handler(hmac_key))
 
 
-def serve_forever(
-    host: str = "127.0.0.1", port: int = 8080, hmac_key: bytes = DEFAULT_HMAC_KEY
-) -> None:
+def serve_forever(host: str = "127.0.0.1", port: int = 8080, hmac_key: bytes = DEFAULT_HMAC_KEY) -> None:
     with create_server(host=host, port=port, hmac_key=hmac_key) as srv:
         try:
             srv.serve_forever()
