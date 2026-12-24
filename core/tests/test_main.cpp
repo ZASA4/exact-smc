@@ -30,6 +30,7 @@ int test_batched_model();
 int test_multi_arch();
 int test_extra_quants_resident();
 int test_gpu_graph();
+int test_ternary();
 int test_diff_fuzz();
 
 struct TestCase {
@@ -82,6 +83,7 @@ int main() {
     register_test("model/multi_arch_llama_qwen_gemma_mla", test_multi_arch);
     register_test("gguf_metal/extra_quants_resident_1cmdbuf", test_extra_quants_resident);
     register_test("metal/gpu_graph_4layer_zero_sync", test_gpu_graph);
+    register_test("bitnet/ternary_tq1_tq2_lut_metal", test_ternary);
     register_test("formal/diff_fuzz_10000_cases", test_diff_fuzz);
 
     int failed = 0;

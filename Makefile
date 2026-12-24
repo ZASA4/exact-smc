@@ -13,7 +13,7 @@ ifeq ($(UNAME_S),Darwin)
   LIB_EXT     := dylib
   SHARED_FLAG := -dynamiclib -install_name @rpath/libexact_smc.dylib
   RPATH_FLAG  := -Wl,-rpath,@executable_path
-  METAL_OBJ   := $(BUILD)/metal_ctx.o $(BUILD)/metal_gemv.o $(BUILD)/metal_gemm.o $(BUILD)/metal_fused.o $(BUILD)/metal_mma.o $(BUILD)/metal_resident_decode.o $(BUILD)/metal_flash.o $(BUILD)/metal_gpu_graph.o
+  METAL_OBJ   := $(BUILD)/metal_ctx.o $(BUILD)/metal_gemv.o $(BUILD)/metal_gemm.o $(BUILD)/metal_fused.o $(BUILD)/metal_mma.o $(BUILD)/metal_resident_decode.o $(BUILD)/metal_flash.o $(BUILD)/metal_gpu_graph.o $(BUILD)/metal_ternary.o
   METAL_LINK  := $(METAL_OBJ) -framework Metal -framework Foundation
   REL_METAL_SRC :=
 else
@@ -22,7 +22,7 @@ else
   RPATH_FLAG  := -Wl,-rpath,'$$ORIGIN'
   METAL_OBJ   :=
   METAL_LINK  :=
-  REL_METAL_SRC := core/metal/metal_fallback.cpp core/metal/metal_fused_fallback.cpp core/metal/metal_mma_fallback.cpp core/metal/metal_resident_fallback.cpp core/metal/metal_flash_fallback.cpp core/metal/metal_gpu_graph_fallback.cpp
+  REL_METAL_SRC := core/metal/metal_fallback.cpp core/metal/metal_fused_fallback.cpp core/metal/metal_mma_fallback.cpp core/metal/metal_resident_fallback.cpp core/metal/metal_flash_fallback.cpp core/metal/metal_gpu_graph_fallback.cpp core/metal/metal_ternary_fallback.cpp
 endif
 
 LIB_TARGET := $(BUILD)/libexact_smc.$(LIB_EXT)
@@ -55,6 +55,7 @@ LIB_SRCS := \
   core/gguf/quant_gemm_mt.cpp \
   core/gguf/kquant_gemv.cpp \
   core/gguf/extra_quant_gemv.cpp \
+  core/gguf/ternary_lut_gemv.cpp \
   core/gguf/gguf_tokenizer.cpp \
   core/model/transformer_ops.cpp \
   core/model/gguf_transformer.cpp \
@@ -66,7 +67,7 @@ LIB_SRCS := \
   core/pcec/ed25519.cpp \
   core/pcec/ed25519_batch.cpp
 
-SAN_SRCS := $(LIB_SRCS) core/metal/metal_fallback.cpp core/metal/metal_fused_fallback.cpp core/metal/metal_mma_fallback.cpp core/metal/metal_resident_fallback.cpp core/metal/metal_flash_fallback.cpp core/metal/metal_gpu_graph_fallback.cpp
+SAN_SRCS := $(LIB_SRCS) core/metal/metal_fallback.cpp core/metal/metal_fused_fallback.cpp core/metal/metal_mma_fallback.cpp core/metal/metal_resident_fallback.cpp core/metal/metal_flash_fallback.cpp core/metal/metal_gpu_graph_fallback.cpp core/metal/metal_ternary_fallback.cpp
 
 TEST_SRCS := \
   core/tests/test_main.cpp \
@@ -95,6 +96,7 @@ TEST_SRCS := \
   core/tests/test_multi_arch.cpp \
   core/tests/test_extra_quants_resident.cpp \
   core/tests/test_gpu_graph.cpp \
+  core/tests/test_ternary.cpp \
   core/tests/test_diff_fuzz.cpp
 
 BENCH_SRCS := \
@@ -133,6 +135,9 @@ $(BUILD)/metal_flash.o: core/metal/metal_flash.mm core/metal/metal_internal.hpp 
 	$(CXX) -x objective-c++ $(REL_FLAGS) -Icore/kv -fPIC -fobjc-arc -DESMC_ENABLE_METAL=1 -c $< -o $@
 
 $(BUILD)/metal_gpu_graph.o: core/metal/metal_gpu_graph.mm core/metal/metal_internal.hpp core/metal/metal_gpu_graph_shaders.h | $(BUILD)
+	$(CXX) -x objective-c++ $(REL_FLAGS) -fPIC -fobjc-arc -DESMC_ENABLE_METAL=1 -c $< -o $@
+
+$(BUILD)/metal_ternary.o: core/metal/metal_ternary.mm core/metal/metal_internal.hpp core/metal/metal_ternary_shaders.h | $(BUILD)
 	$(CXX) -x objective-c++ $(REL_FLAGS) -fPIC -fobjc-arc -DESMC_ENABLE_METAL=1 -c $< -o $@
 endif
 
