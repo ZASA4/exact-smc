@@ -20,7 +20,8 @@ typedef enum esmc_status_t {
     ESMC_ERR_OUT_OF_MEMORY = 2,
     ESMC_ERR_CAPACITY = 3,
     ESMC_ERR_NOT_FOUND = 4,
-    ESMC_ERR_NUMERICAL = 5
+    ESMC_ERR_NUMERICAL = 5,
+    ESMC_ERR_CORRUPT = 6
 } esmc_status_t;
 
 typedef struct esmc_hw_caps_t {

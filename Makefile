@@ -44,6 +44,7 @@ LIB_SRCS := \
   core/kv/quant_paged_kv.cpp \
   core/kv/continuous_scheduler.cpp \
   core/kv/flash_decode.cpp \
+  core/kv/nvme_kv_swap.cpp \
   core/semantic/persistent_env.cpp \
   core/semantic/typed_automaton.cpp \
   core/semantic/ebnf_compiler.cpp \
@@ -101,6 +102,7 @@ TEST_SRCS := \
   core/tests/test_ternary.cpp \
   core/tests/test_chunked_prefill.cpp \
   core/tests/test_adaptive_smc.cpp \
+  core/tests/test_kv_swap.cpp \
   core/tests/test_diff_fuzz.cpp
 
 BENCH_SRCS := \
