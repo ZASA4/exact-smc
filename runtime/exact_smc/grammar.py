@@ -47,6 +47,7 @@ def _ensure_bindings() -> ctypes.CDLL:
 
 class EBNFGrammar:
     def __init__(self, ebnf_src: str, vocab: Sequence[str]) -> None:
+        self._handle = ctypes.c_void_p()
         self._lib = _ensure_bindings()
         self.vocab = list(vocab)
         c_vocab = (ctypes.c_char_p * len(self.vocab))(*[t.encode("utf-8") for t in self.vocab])
@@ -59,8 +60,9 @@ class EBNFGrammar:
         self.mask_words = int(self._lib.esmc_grammar_mask_words(self._handle))
 
     def close(self) -> None:
-        if self._handle:
-            self._lib.esmc_grammar_destroy(self._handle)
+        handle = getattr(self, "_handle", None)
+        if handle:
+            self._lib.esmc_grammar_destroy(handle)
             self._handle = ctypes.c_void_p()
 
     def __enter__(self) -> EBNFGrammar:
