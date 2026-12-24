@@ -13,7 +13,7 @@ ifeq ($(UNAME_S),Darwin)
   LIB_EXT     := dylib
   SHARED_FLAG := -dynamiclib -install_name @rpath/libexact_smc.dylib
   RPATH_FLAG  := -Wl,-rpath,@executable_path
-  METAL_OBJ   := $(BUILD)/metal_gemv.o $(BUILD)/metal_gemm.o $(BUILD)/metal_fused.o $(BUILD)/metal_mma.o $(BUILD)/metal_resident_decode.o $(BUILD)/metal_flash.o
+  METAL_OBJ   := $(BUILD)/metal_gemv.o $(BUILD)/metal_gemm.o $(BUILD)/metal_fused.o $(BUILD)/metal_mma.o $(BUILD)/metal_resident_decode.o $(BUILD)/metal_flash.o $(BUILD)/metal_gpu_graph.o
   METAL_LINK  := $(METAL_OBJ) -framework Metal -framework Foundation
   REL_METAL_SRC :=
 else
@@ -22,7 +22,7 @@ else
   RPATH_FLAG  := -Wl,-rpath,'$$ORIGIN'
   METAL_OBJ   :=
   METAL_LINK  :=
-  REL_METAL_SRC := core/metal/metal_fallback.cpp core/metal/metal_fused_fallback.cpp core/metal/metal_mma_fallback.cpp core/metal/metal_resident_fallback.cpp core/metal/metal_flash_fallback.cpp
+  REL_METAL_SRC := core/metal/metal_fallback.cpp core/metal/metal_fused_fallback.cpp core/metal/metal_mma_fallback.cpp core/metal/metal_resident_fallback.cpp core/metal/metal_flash_fallback.cpp core/metal/metal_gpu_graph_fallback.cpp
 endif
 
 LIB_TARGET := $(BUILD)/libexact_smc.$(LIB_EXT)
@@ -58,7 +58,7 @@ LIB_SRCS := \
   core/memory/lyapunov_fast_state.cpp \
   core/pcec/sha256_merkle.cpp
 
-SAN_SRCS := $(LIB_SRCS) core/metal/metal_fallback.cpp core/metal/metal_fused_fallback.cpp core/metal/metal_mma_fallback.cpp core/metal/metal_resident_fallback.cpp core/metal/metal_flash_fallback.cpp
+SAN_SRCS := $(LIB_SRCS) core/metal/metal_fallback.cpp core/metal/metal_fused_fallback.cpp core/metal/metal_mma_fallback.cpp core/metal/metal_resident_fallback.cpp core/metal/metal_flash_fallback.cpp core/metal/metal_gpu_graph_fallback.cpp
 
 TEST_SRCS := \
   core/tests/test_main.cpp \
@@ -81,6 +81,7 @@ TEST_SRCS := \
   core/tests/test_speculative_smc.cpp \
   core/tests/test_batched_model.cpp \
   core/tests/test_extra_quants_resident.cpp \
+  core/tests/test_gpu_graph.cpp \
   core/tests/test_diff_fuzz.cpp
 
 BENCH_SRCS := \
@@ -114,6 +115,9 @@ $(BUILD)/metal_resident_decode.o: core/metal/metal_resident_decode.mm core/metal
 
 $(BUILD)/metal_flash.o: core/metal/metal_flash.mm core/metal/metal_internal.hpp core/metal/metal_shaders_flash.h core/metal/metal_flash_mma_shaders.h core/kv/kv_internal.hpp | $(BUILD)
 	$(CXX) -x objective-c++ $(REL_FLAGS) -Icore/kv -fPIC -fobjc-arc -DESMC_ENABLE_METAL=1 -c $< -o $@
+
+$(BUILD)/metal_gpu_graph.o: core/metal/metal_gpu_graph.mm core/metal/metal_internal.hpp core/metal/metal_gpu_graph_shaders.h | $(BUILD)
+	$(CXX) -x objective-c++ $(REL_FLAGS) -fPIC -fobjc-arc -DESMC_ENABLE_METAL=1 -c $< -o $@
 endif
 
 $(LIB_TARGET): $(LIB_SRCS) $(REL_METAL_SRC) $(METAL_OBJ) | $(BUILD)
