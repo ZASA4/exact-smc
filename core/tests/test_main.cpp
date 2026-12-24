@@ -23,6 +23,7 @@ int test_flash_decode();
 int test_gemm_batch();
 int test_twisted_smc();
 int test_speculative_smc();
+int test_tree_spec();
 int test_batched_model();
 int test_extra_quants_resident();
 int test_gpu_graph();
@@ -71,6 +72,7 @@ int main() {
     register_test("gemm/batched_multi_particle_parity", test_gemm_batch);
     register_test("smc/twisted_unbiased_telescoping", test_twisted_smc);
     register_test("smc/speculative_exact_rejection", test_speculative_smc);
+    register_test("smc/tree_topology_speculative", test_tree_spec);
     register_test("model/batched_q4_k_m_decode", test_batched_model);
     register_test("gguf_metal/extra_quants_resident_1cmdbuf", test_extra_quants_resident);
     register_test("metal/gpu_graph_4layer_zero_sync", test_gpu_graph);
