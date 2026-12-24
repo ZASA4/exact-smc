@@ -8,6 +8,22 @@
 
 #include <mutex>
 #include <string>
+#include <vector>
+
+struct esmc_metal_ctx_t {
+    esmc_metal_quant_t quant = ESMC_METAL_Q8_0;
+    size_t rows = 0;
+    size_t cols = 0;
+    size_t blocks = 0;
+    size_t w_bytes = 0;
+    bool use_gpu = false;
+    id<MTLBuffer> buf_w = nil;
+    id<MTLBuffer> buf_x = nil;
+    id<MTLBuffer> buf_y = nil;
+    std::vector<uint8_t> cpu_w;
+    std::vector<float> cpu_x;
+    std::vector<float> cpu_y;
+};
 
 namespace esmc_metal_internal {
 

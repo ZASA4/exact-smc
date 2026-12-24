@@ -53,7 +53,7 @@ echo "G6 PASS"
 
 echo "=== G7: Python runtime tests ==="
 if find runtime/tests -maxdepth 2 -name 'test_*.py' 2>/dev/null | grep -q .; then
-  PYTHONPATH=runtime "$PYTHON" -m pytest -q runtime/tests
+  PYTHONPATH=runtime "$PYTHON" -m pytest -W error -q runtime/tests
   echo "G7 PASS"
 else
   echo "G7 PASS (no python tests yet)"

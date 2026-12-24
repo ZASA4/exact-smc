@@ -82,6 +82,7 @@ def _ensure_gguf_bindings() -> ctypes.CDLL:
 
 class GgufFile:
     def __init__(self, path: str, use_nocache: bool = False) -> None:
+        self._handle = ctypes.c_void_p()
         self._lib = _ensure_gguf_bindings()
         h = ctypes.c_void_p()
         rc = self._lib.esmc_gguf_open_mmap(
@@ -149,8 +150,9 @@ class GgufFile:
         return out
 
     def close(self) -> None:
-        if self._handle:
-            self._lib.esmc_gguf_close(self._handle)
+        handle = getattr(self, "_handle", None)
+        if handle:
+            self._lib.esmc_gguf_close(handle)
             self._handle = ctypes.c_void_p()
 
     def __enter__(self) -> GgufFile:
