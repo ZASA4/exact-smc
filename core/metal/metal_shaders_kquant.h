@@ -25,9 +25,11 @@ inline float dot_q4k_chunk_dev(const device uchar* blk, uint chunk, const device
     const device uint4* qw4 = reinterpret_cast<const device uint4*>(blk + 16u + chunk * 32u);
     const device float4* x2 = x1 + 8u;
     float qsum1 = 0.0f, xsum1 = 0.0f, qsum2 = 0.0f, xsum2 = 0.0f;
+    #pragma unroll
     for (uint p = 0u; p < 2u; ++p) {
         const uint4 qv = qw4[p];
         const uint ws[4] = {qv.x, qv.y, qv.z, qv.w};
+        #pragma unroll
         for (uint j = 0u; j < 4u; ++j) {
             const uint w = ws[j];
             const uint l = p * 4u + j;
@@ -55,7 +57,7 @@ kernel void gemv_q4_k_kernel(
     uint tg_id [[threadgroup_position_in_grid]],
     uint simd_id [[simdgroup_index_in_threadgroup]],
     uint lane_id [[thread_index_in_simdgroup]]) {
-    const uint row = tg_id * 2u + simd_id;
+    const uint row = tg_id * 4u + simd_id;
     if (row >= params.rows) return;
     const uint blocks = params.blocks_per_row;
     const uint total_chunks = blocks * 4u;
@@ -80,11 +82,12 @@ kernel void gemv_q6_k_kernel(
     uint tg_id [[threadgroup_position_in_grid]],
     uint simd_id [[simdgroup_index_in_threadgroup]],
     uint lane_id [[thread_index_in_simdgroup]]) {
-    const uint row = tg_id * 2u + simd_id;
+    const uint row = tg_id * 4u + simd_id;
     if (row >= params.rows) return;
     const uint blocks = params.blocks_per_row;
     const uint total_chunks = blocks * 4u;
     const device uchar* row_ptr = weights + (ulong(row) * ulong(blocks) * 210ul);
+    const device float4* x4 = reinterpret_cast<const device float4*>(x);
     float acc = 0.0f;
     for (uint c = lane_id; c < total_chunks; c += 32u) {
         const uint b = c >> 2;
@@ -99,22 +102,21 @@ kernel void gemv_q6_k_kernel(
         const device char* sc = reinterpret_cast<const device char*>(blk + 192u + half_idx * 8u);
         const float s0 = d * float(sc[is + 0u]), s2 = d * float(sc[is + 2u]);
         const float s4 = d * float(sc[is + 4u]), s6 = d * float(sc[is + 6u]);
-        const device float* xv = x + ulong(b) * 256ul + half_idx * 128u + off;
+        const device float4* xv4 = x4 + ulong(b) * 64ul + half_idx * 32ul + is * 4u;
         float a0 = 0.0f, a2 = 0.0f, a4 = 0.0f, a6 = 0.0f;
-        for (uint l = 0u; l < 8u; ++l) {
-            const ushort u0 = ql0[l], u1 = ql1[l], uh = qh0[l];
-            const uint k = l * 2u;
-            const uchar l0a = uchar(u0 & 0xFFu), l0b = uchar(u0 >> 8);
-            const uchar l1a = uchar(u1 & 0xFFu), l1b = uchar(u1 >> 8);
-            const uchar ha = uchar(uh & 0xFFu), hb = uchar(uh >> 8);
-            a0 += float(int((l0a & 0x0Fu) | ((ha & 3u) << 4)) - 32) * xv[k]
-                + float(int((l0b & 0x0Fu) | ((hb & 3u) << 4)) - 32) * xv[k + 1u];
-            a2 += float(int((l1a & 0x0Fu) | (((ha >> 2) & 3u) << 4)) - 32) * xv[k + 32u]
-                + float(int((l1b & 0x0Fu) | (((hb >> 2) & 3u) << 4)) - 32) * xv[k + 33u];
-            a4 += float(int((l0a >> 4) | (((ha >> 4) & 3u) << 4)) - 32) * xv[k + 64u]
-                + float(int((l0b >> 4) | (((hb >> 4) & 3u) << 4)) - 32) * xv[k + 65u];
-            a6 += float(int((l1a >> 4) | (((ha >> 6) & 3u) << 4)) - 32) * xv[k + 96u]
-                + float(int((l1b >> 4) | (((hb >> 6) & 3u) << 4)) - 32) * xv[k + 97u];
+        #pragma unroll
+        for (uint g = 0u; g < 4u; ++g) {
+            const uint l0 = g * 2u, l1 = l0 + 1u;
+            const ushort u0a = ql0[l0], u0b = ql0[l1];
+            const ushort u1a = ql1[l0], u1b = ql1[l1];
+            const ushort uha = qh0[l0], uhb = qh0[l1];
+            const uchar q0a = uchar(u0a & 0xFFu), q0b = uchar(u0a >> 8), q0c = uchar(u0b & 0xFFu), q0d = uchar(u0b >> 8);
+            const uchar q1a = uchar(u1a & 0xFFu), q1b = uchar(u1a >> 8), q1c = uchar(u1b & 0xFFu), q1d = uchar(u1b >> 8);
+            const uchar ha = uchar(uha & 0xFFu), hb = uchar(uha >> 8), hc = uchar(uhb & 0xFFu), hd = uchar(uhb >> 8);
+            a0 += dot(float4(float(int((q0a & 0x0Fu) | ((ha & 3u) << 4)) - 32), float(int((q0b & 0x0Fu) | ((hb & 3u) << 4)) - 32), float(int((q0c & 0x0Fu) | ((hc & 3u) << 4)) - 32), float(int((q0d & 0x0Fu) | ((hd & 3u) << 4)) - 32)), xv4[g]);
+            a2 += dot(float4(float(int((q1a & 0x0Fu) | (((ha >> 2) & 3u) << 4)) - 32), float(int((q1b & 0x0Fu) | (((hb >> 2) & 3u) << 4)) - 32), float(int((q1c & 0x0Fu) | (((hc >> 2) & 3u) << 4)) - 32), float(int((q1d & 0x0Fu) | (((hd >> 2) & 3u) << 4)) - 32)), xv4[g + 8u]);
+            a4 += dot(float4(float(int((q0a >> 4) | (((ha >> 4) & 3u) << 4)) - 32), float(int((q0b >> 4) | (((hb >> 4) & 3u) << 4)) - 32), float(int((q0c >> 4) | (((hc >> 4) & 3u) << 4)) - 32), float(int((q0d >> 4) | (((hd >> 4) & 3u) << 4)) - 32)), xv4[g + 16u]);
+            a6 += dot(float4(float(int((q1a >> 4) | (((ha >> 6) & 3u) << 4)) - 32), float(int((q1b >> 4) | (((hb >> 6) & 3u) << 4)) - 32), float(int((q1c >> 4) | (((hc >> 6) & 3u) << 4)) - 32), float(int((q1d >> 4) | (((hd >> 6) & 3u) << 4)) - 32)), xv4[g + 24u]);
         }
         acc = fma(s0, a0, fma(s2, a2, fma(s4, a4, fma(s6, a6, acc))));
     }

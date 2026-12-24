@@ -27,42 +27,34 @@ struct GemmParams {
 
 inline float dot_q8_blk_dev(const device uchar* blk_u8, const device float4* xv) {
     const float d = float(as_type<half>(*reinterpret_cast<const device ushort*>(blk_u8)));
-    const device ushort* blk = reinterpret_cast<const device ushort*>(blk_u8 + 2u);
-    float bsum = 0.0f;
+    const device char* qs = reinterpret_cast<const device char*>(blk_u8 + 2u);
+    float bsum0 = 0.0f, bsum1 = 0.0f;
+    #pragma unroll
     for (uint j = 0u; j < 4u; ++j) {
-        const ushort w0 = blk[j * 4u + 0u];
-        const ushort w1 = blk[j * 4u + 1u];
-        const ushort w2 = blk[j * 4u + 2u];
-        const ushort w3 = blk[j * 4u + 3u];
-        const float4 q0 = float4(
-            float(char(w0 & 0xFFu)), float(char(w0 >> 8)),
-            float(char(w1 & 0xFFu)), float(char(w1 >> 8)));
-        const float4 q1 = float4(
-            float(char(w2 & 0xFFu)), float(char(w2 >> 8)),
-            float(char(w3 & 0xFFu)), float(char(w3 >> 8)));
-        bsum = fma(dot(q0, xv[j * 2u]), 1.0f, fma(dot(q1, xv[j * 2u + 1u]), 1.0f, bsum));
+        const uint k = j * 8u;
+        const float4 q0 = float4(float(qs[k + 0u]), float(qs[k + 1u]), float(qs[k + 2u]), float(qs[k + 3u]));
+        const float4 q1 = float4(float(qs[k + 4u]), float(qs[k + 5u]), float(qs[k + 6u]), float(qs[k + 7u]));
+        bsum0 = fma(dot(q0, xv[j * 2u]), 1.0f, bsum0);
+        bsum1 = fma(dot(q1, xv[j * 2u + 1u]), 1.0f, bsum1);
     }
-    return d * bsum;
+    return d * (bsum0 + bsum1);
 }
 
 inline float dot_q4_blk_dev(const device uchar* blk_u8, const device float4* xv) {
     const float d = float(as_type<half>(*reinterpret_cast<const device ushort*>(blk_u8)));
     const device ushort* blk = reinterpret_cast<const device ushort*>(blk_u8 + 2u);
-    float bsum = 0.0f;
+    float bsum0 = 0.0f, bsum1 = 0.0f;
+    #pragma unroll
     for (uint j = 0u; j < 4u; ++j) {
-        const ushort w0 = blk[j * 2u + 0u];
-        const ushort w1 = blk[j * 2u + 1u];
+        const ushort w0 = blk[j * 2u + 0u], w1 = blk[j * 2u + 1u];
         const uchar q0 = uchar(w0 & 0xFFu), q1 = uchar(w0 >> 8);
         const uchar q2 = uchar(w1 & 0xFFu), q3 = uchar(w1 >> 8);
-        const float4 vlo = float4(
-            float(int(q0 & 0x0Fu) - 8), float(int(q1 & 0x0Fu) - 8),
-            float(int(q2 & 0x0Fu) - 8), float(int(q3 & 0x0Fu) - 8));
-        const float4 vhi = float4(
-            float(int(q0 >> 4) - 8), float(int(q1 >> 4) - 8),
-            float(int(q2 >> 4) - 8), float(int(q3 >> 4) - 8));
-        bsum += dot(vlo, xv[j]) + dot(vhi, xv[j + 4u]);
+        const float4 vlo = float4(float(q0 & 0x0Fu), float(q1 & 0x0Fu), float(q2 & 0x0Fu), float(q3 & 0x0Fu)) - 8.0f;
+        const float4 vhi = float4(float(q0 >> 4), float(q1 >> 4), float(q2 >> 4), float(q3 >> 4)) - 8.0f;
+        bsum0 += dot(vlo, xv[j]);
+        bsum1 += dot(vhi, xv[j + 4u]);
     }
-    return d * bsum;
+    return d * (bsum0 + bsum1);
 }
 
 kernel void gemv_q8_0_kernel(
@@ -73,7 +65,7 @@ kernel void gemv_q8_0_kernel(
     uint tg_id [[threadgroup_position_in_grid]],
     uint simd_id [[simdgroup_index_in_threadgroup]],
     uint lane_id [[thread_index_in_simdgroup]]) {
-    const uint row = tg_id * 2u + simd_id;
+    const uint row = tg_id * 4u + simd_id;
     if (row >= params.rows) return;
     const uint blocks = params.blocks_per_row;
     const device uchar* row_ptr = weights + (ulong(row) * ulong(blocks) * 34ul);
@@ -94,7 +86,7 @@ kernel void gemv_q4_0_kernel(
     uint tg_id [[threadgroup_position_in_grid]],
     uint simd_id [[simdgroup_index_in_threadgroup]],
     uint lane_id [[thread_index_in_simdgroup]]) {
-    const uint row = tg_id * 2u + simd_id;
+    const uint row = tg_id * 4u + simd_id;
     if (row >= params.rows) return;
     const uint blocks = params.blocks_per_row;
     const device uchar* row_ptr = weights + (ulong(row) * ulong(blocks) * 18ul);

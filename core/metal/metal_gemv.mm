@@ -176,15 +176,19 @@ extern "C" float* esmc_metal_ctx_y_ptr(esmc_metal_ctx_t* ctx) {
     return ctx->use_gpu ? static_cast<float*>([ctx->buf_y contents]) : ctx->cpu_y.data();
 }
 
-extern "C" esmc_status_t esmc_metal_ctx_dispatch(esmc_metal_ctx_t* ctx, uint32_t repeat_count) {
+static esmc_status_t dispatch_gemv_timed(
+    esmc_metal_ctx_t* ctx, uint32_t repeat_count, double* out_gpu_secs) {
     if (!ctx || repeat_count == 0) return ESMC_ERR_INVALID_ARG;
     if (!ctx->use_gpu) {
+        const auto t0 = std::chrono::steady_clock::now();
         for (uint32_t i = 0; i < repeat_count; ++i) {
             const esmc_status_t rc = cpu_fallback_gemv(
                 ctx->quant, ctx->cpu_w.data(), ctx->cpu_x.data(),
                 ctx->cpu_y.data(), ctx->rows, ctx->cols);
             if (rc != ESMC_OK) return rc;
         }
+        const auto t1 = std::chrono::steady_clock::now();
+        if (out_gpu_secs) *out_gpu_secs = std::chrono::duration<double>(t1 - t0).count();
         return ESMC_OK;
     }
     auto& rt = esmc_metal_internal::get_runtime();
@@ -201,16 +205,31 @@ extern "C" esmc_status_t esmc_metal_ctx_dispatch(esmc_metal_ctx_t* ctx, uint32_t
         [enc setBuffer:ctx->buf_x offset:0 atIndex:1];
         [enc setBuffer:ctx->buf_y offset:0 atIndex:2];
         [enc setBytes:&params length:sizeof(params) atIndex:3];
-        const NSUInteger num_tgs = static_cast<NSUInteger>((ctx->rows + 1u) / 2u);
+        const NSUInteger num_tgs = static_cast<NSUInteger>((ctx->rows + 3u) / 4u);
         for (uint32_t i = 0; i < repeat_count; ++i) {
             [enc dispatchThreadgroups:MTLSizeMake(num_tgs, 1, 1)
-                threadsPerThreadgroup:MTLSizeMake(64, 1, 1)];
+                threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
         }
         [enc endEncoding];
+        const auto t0 = std::chrono::steady_clock::now();
         [cmd commit];
         [cmd waitUntilCompleted];
-        return ([cmd status] == MTLCommandBufferStatusCompleted) ? ESMC_OK : ESMC_ERR_NUMERICAL;
+        const auto t1 = std::chrono::steady_clock::now();
+        if ([cmd status] != MTLCommandBufferStatusCompleted) return ESMC_ERR_NUMERICAL;
+        if (out_gpu_secs) {
+            const double gpu_start = [cmd GPUStartTime];
+            const double gpu_end = [cmd GPUEndTime];
+            const double gpu_dt = gpu_end - gpu_start;
+            *out_gpu_secs = (gpu_dt > 0.0)
+                ? gpu_dt
+                : std::chrono::duration<double>(t1 - t0).count();
+        }
+        return ESMC_OK;
     }
+}
+
+extern "C" esmc_status_t esmc_metal_ctx_dispatch(esmc_metal_ctx_t* ctx, uint32_t repeat_count) {
+    return dispatch_gemv_timed(ctx, repeat_count, nullptr);
 }
 
 extern "C" esmc_status_t esmc_metal_bench_gemv(
@@ -222,16 +241,19 @@ extern "C" esmc_status_t esmc_metal_bench_gemv(
     if (rc != ESMC_OK) return rc;
     std::memcpy(esmc_metal_ctx_weights_ptr(ctx), weights, ctx->w_bytes);
     std::memcpy(esmc_metal_ctx_x_ptr(ctx), x, cols * sizeof(float));
-    if (warmup_iters > 0) {
-        rc = esmc_metal_ctx_dispatch(ctx, warmup_iters);
+    if (warmup_iters > 0 && ctx->use_gpu) {
+        const uint32_t warm_n = std::max(warmup_iters, 16u);
+        rc = dispatch_gemv_timed(ctx, warm_n, nullptr);
+        if (rc == ESMC_OK) rc = dispatch_gemv_timed(ctx, 8u, nullptr);
+        if (rc != ESMC_OK) { esmc_metal_ctx_destroy(ctx); return rc; }
+    } else if (warmup_iters > 0) {
+        rc = dispatch_gemv_timed(ctx, warmup_iters, nullptr);
         if (rc != ESMC_OK) { esmc_metal_ctx_destroy(ctx); return rc; }
     }
-    const auto t0 = std::chrono::steady_clock::now();
-    rc = esmc_metal_ctx_dispatch(ctx, bench_iters);
-    const auto t1 = std::chrono::steady_clock::now();
+    double secs = 0.0;
+    rc = dispatch_gemv_timed(ctx, bench_iters, &secs);
     if (rc == ESMC_OK) {
         std::memcpy(y, esmc_metal_ctx_y_ptr(ctx), rows * sizeof(float));
-        const double secs = std::chrono::duration<double>(t1 - t0).count();
         *out_gbs = (secs > 0.0) ? (static_cast<double>(ctx->w_bytes) * bench_iters / secs / 1e9) : 0.0;
     }
     esmc_metal_ctx_destroy(ctx);
