@@ -56,9 +56,10 @@ int main(int argc, char** argv) {
     const bench::Phase3Metrics p3 = bench::measure_phase3();
     const bench::Phase5Metrics p5 = bench::measure_phase5();
     const bench::Phase6Metrics p6 = bench::measure_phase6();
+    const bench::Phase7Metrics p7 = bench::measure_phase7();
 
     return bench::write_bench_json(
-               out_path, caps, p3, p5, p6,
+               out_path, caps, p3, p5, p6, p7,
                sem_fork_ns, sem_mask_us, sem_viol,
                kv_us, zc_bytes, lyap_max, lyap_ok)
                ? 0
