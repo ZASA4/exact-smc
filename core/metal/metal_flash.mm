@@ -1,9 +1,11 @@
 #include "exact_smc_flash.h"
 #include "kv_internal.hpp"
+#include "metal_flash_mma_shaders.h"
 #include "metal_internal.hpp"
 #include "metal_shaders_flash.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <mutex>
 #include <vector>
@@ -17,6 +19,7 @@ struct FlashParams {
 
 struct FlashPsos {
     id<MTLComputePipelineState> part = nil;
+    id<MTLComputePipelineState> mma_part = nil;
     id<MTLComputePipelineState> reduce = nil;
 };
 
@@ -30,29 +33,37 @@ FlashPsos get_flash_psos() {
             NSError* err = nil;
             NSString* src = [NSString stringWithUTF8String:esmc_metal_shaders::kFlashMslSource];
             id<MTLLibrary> lib = [rt.device newLibraryWithSource:src options:nil error:&err];
-            if (!lib || err) return;
-            id<MTLFunction> fp = [lib newFunctionWithName:@"flash_decode_splitk_part_kernel"];
-            id<MTLFunction> fr = [lib newFunctionWithName:@"flash_decode_splitk_reduce_kernel"];
-            if (!fp || !fr) return;
-            psos.part = [rt.device newComputePipelineStateWithFunction:fp error:&err];
-            if (!psos.part || err) return;
-            psos.reduce = [rt.device newComputePipelineStateWithFunction:fr error:&err];
+            if (lib && !err) {
+                id<MTLFunction> fp = [lib newFunctionWithName:@"flash_decode_splitk_part_kernel"];
+                id<MTLFunction> fr = [lib newFunctionWithName:@"flash_decode_splitk_reduce_kernel"];
+                if (fp && fr) {
+                    psos.part = [rt.device newComputePipelineStateWithFunction:fp error:&err];
+                    psos.reduce = [rt.device newComputePipelineStateWithFunction:fr error:&err];
+                }
+            }
+            NSError* err2 = nil;
+            NSString* msrc = [NSString stringWithUTF8String:esmc_metal_shaders::kFlashMmaMslSource];
+            id<MTLLibrary> mlib = [rt.device newLibraryWithSource:msrc options:nil error:&err2];
+            if (mlib && !err2) {
+                id<MTLFunction> fm = [mlib newFunctionWithName:@"flash_decode_mma_part_kernel"];
+                if (fm) psos.mma_part = [rt.device newComputePipelineStateWithFunction:fm error:&err2];
+            }
         }
     });
     return psos;
 }
 
-}
-
-extern "C" esmc_status_t esmc_flash_decode_metal_gqa_batched(
+esmc_status_t run_flash_metal_impl(
     const esmc_kv_pool_t* pool, const uint32_t* seq_ids, uint32_t n_particles,
     uint32_t n_heads, uint32_t n_kv_heads, uint32_t head_dim,
-    const float* queries, float inv_sqrt_d, float* out_attn, esmc_flash_telemetry_t* out_tel) {
+    const float* queries, float inv_sqrt_d, uint32_t warmup_iters, uint32_t bench_iters,
+    float* out_attn, esmc_flash_telemetry_t* out_tel, double* out_gflops) {
     auto& rt = esmc_metal_internal::get_runtime();
     const FlashPsos psos = rt.available ? get_flash_psos() : FlashPsos{};
     if (!rt.available || !psos.part || !psos.reduce || head_dim > 128u || !pool || !seq_ids ||
         n_particles == 0 || !queries || !out_attn || n_heads == 0 || n_kv_heads == 0 ||
-        (n_heads % n_kv_heads) != 0) {
+        (n_heads % n_kv_heads) != 0 || bench_iters == 0) {
+        if (out_gflops) *out_gflops = 0.0;
         return esmc_flash_decode_gqa_batched(
             pool, seq_ids, n_particles, n_heads, n_kv_heads, head_dim,
             queries, inv_sqrt_d, out_attn, out_tel);
@@ -88,12 +99,16 @@ extern "C" esmc_status_t esmc_flash_decode_metal_gqa_batched(
         ++common_pages;
     }
     const uint32_t prefix_len = static_cast<uint32_t>(common_pages * tpp);
+    const bool use_mma = (psos.mma_part != nil) && (n_particles >= 8u) &&
+                         ((head_dim & 7u) == 0u) && (head_dim <= 128u);
     const uint32_t n_splits = (prefix_len >= 128u) ? std::min(16u, std::max(1u, prefix_len / 64u)) : 1u;
     uint32_t max_tail = 1u;
+    uint64_t total_seq_toks = 0;
     std::vector<uint32_t> tail_len(n_particles, 0u);
     for (uint32_t i = 0; i < n_particles; ++i) {
         tail_len[i] = ntoks[i] - prefix_len;
         max_tail = std::max(max_tail, tail_len[i]);
+        total_seq_toks += ntoks[i];
     }
 
     const size_t q_bytes = static_cast<size_t>(n_particles) * n_heads * head_dim * sizeof(float);
@@ -148,35 +163,61 @@ extern "C" esmc_status_t esmc_flash_decode_metal_gqa_batched(
         }
 
         FlashParams params{n_particles, n_heads, n_kv_heads, head_dim, prefix_len, max_tail, n_splits, inv_sqrt_d};
+        auto dispatch_batch = [&](uint32_t iters, double* out_secs) -> esmc_status_t {
+            id<MTLCommandBuffer> cmd = [rt.queue commandBuffer];
+            id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
+            const MTLSize p_grid = use_mma
+                ? MTLSizeMake((n_particles + 15u) / 16u, n_heads, n_splits)
+                : MTLSizeMake(n_particles, n_heads, n_splits);
+            const MTLSize p_tg = use_mma ? MTLSizeMake(64, 1, 1) : MTLSizeMake(32, 1, 1);
+            for (uint32_t it = 0; it < iters; ++it) {
+                [enc setComputePipelineState:(use_mma ? psos.mma_part : psos.part)];
+                [enc setBuffer:bq offset:0 atIndex:0];
+                [enc setBuffer:bpk offset:0 atIndex:1];
+                [enc setBuffer:bpv offset:0 atIndex:2];
+                [enc setBuffer:btk offset:0 atIndex:3];
+                [enc setBuffer:btv offset:0 atIndex:4];
+                [enc setBuffer:btl offset:0 atIndex:5];
+                [enc setBuffer:bpm offset:0 atIndex:6];
+                [enc setBuffer:bpl offset:0 atIndex:7];
+                [enc setBuffer:bpo offset:0 atIndex:8];
+                [enc setBytes:&params length:sizeof(params) atIndex:9];
+                [enc dispatchThreadgroups:p_grid threadsPerThreadgroup:p_tg];
+                [enc setComputePipelineState:psos.reduce];
+                [enc setBuffer:bpm offset:0 atIndex:0];
+                [enc setBuffer:bpl offset:0 atIndex:1];
+                [enc setBuffer:bpo offset:0 atIndex:2];
+                [enc setBuffer:bout offset:0 atIndex:3];
+                [enc setBytes:&params length:sizeof(params) atIndex:4];
+                [enc dispatchThreadgroups:MTLSizeMake(n_particles, n_heads, 1)
+                    threadsPerThreadgroup:MTLSizeMake(32, 1, 1)];
+            }
+            [enc endEncoding];
+            const auto t0 = std::chrono::steady_clock::now();
+            [cmd commit];
+            [cmd waitUntilCompleted];
+            const auto t1 = std::chrono::steady_clock::now();
+            if ([cmd status] != MTLCommandBufferStatusCompleted) return ESMC_ERR_NUMERICAL;
+            if (out_secs) {
+                const double gdt = [cmd GPUEndTime] - [cmd GPUStartTime];
+                *out_secs = (gdt > 0.0) ? gdt : std::chrono::duration<double>(t1 - t0).count();
+            }
+            return ESMC_OK;
+        };
+
         std::lock_guard<std::mutex> lk(rt.mu);
-        id<MTLCommandBuffer> cmd = [rt.queue commandBuffer];
-        id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
-        [enc setComputePipelineState:psos.part];
-        [enc setBuffer:bq offset:0 atIndex:0];
-        [enc setBuffer:bpk offset:0 atIndex:1];
-        [enc setBuffer:bpv offset:0 atIndex:2];
-        [enc setBuffer:btk offset:0 atIndex:3];
-        [enc setBuffer:btv offset:0 atIndex:4];
-        [enc setBuffer:btl offset:0 atIndex:5];
-        [enc setBuffer:bpm offset:0 atIndex:6];
-        [enc setBuffer:bpl offset:0 atIndex:7];
-        [enc setBuffer:bpo offset:0 atIndex:8];
-        [enc setBytes:&params length:sizeof(params) atIndex:9];
-        [enc dispatchThreadgroups:MTLSizeMake(n_particles, n_heads, n_splits)
-            threadsPerThreadgroup:MTLSizeMake(32, 1, 1)];
-        [enc setComputePipelineState:psos.reduce];
-        [enc setBuffer:bpm offset:0 atIndex:0];
-        [enc setBuffer:bpl offset:0 atIndex:1];
-        [enc setBuffer:bpo offset:0 atIndex:2];
-        [enc setBuffer:bout offset:0 atIndex:3];
-        [enc setBytes:&params length:sizeof(params) atIndex:4];
-        [enc dispatchThreadgroups:MTLSizeMake(n_particles, n_heads, 1)
-            threadsPerThreadgroup:MTLSizeMake(32, 1, 1)];
-        [enc endEncoding];
-        [cmd commit];
-        [cmd waitUntilCompleted];
-        if ([cmd status] != MTLCommandBufferStatusCompleted) return ESMC_ERR_NUMERICAL;
+        if (warmup_iters > 0) {
+            const esmc_status_t wrc = dispatch_batch(warmup_iters, nullptr);
+            if (wrc != ESMC_OK) return wrc;
+        }
+        double secs = 0.0;
+        const esmc_status_t rc = dispatch_batch(bench_iters, &secs);
+        if (rc != ESMC_OK) return rc;
         std::memcpy(out_attn, [bout contents], q_bytes);
+        if (out_gflops) {
+            const double flops = 4.0 * double(n_heads) * double(total_seq_toks) * double(head_dim) * double(bench_iters);
+            *out_gflops = (secs > 0.0) ? (flops / secs / 1e9) : 0.0;
+        }
     }
 
     if (out_tel) {
@@ -193,6 +234,27 @@ extern "C" esmc_status_t esmc_flash_decode_metal_gqa_batched(
             unshared > 0 ? 100.0 * (1.0 - double(total) / double(unshared)) : 0.0;
     }
     return ESMC_OK;
+}
+
+}
+
+extern "C" esmc_status_t esmc_flash_decode_metal_gqa_batched(
+    const esmc_kv_pool_t* pool, const uint32_t* seq_ids, uint32_t n_particles,
+    uint32_t n_heads, uint32_t n_kv_heads, uint32_t head_dim,
+    const float* queries, float inv_sqrt_d, float* out_attn, esmc_flash_telemetry_t* out_tel) {
+    return run_flash_metal_impl(
+        pool, seq_ids, n_particles, n_heads, n_kv_heads, head_dim,
+        queries, inv_sqrt_d, 0u, 1u, out_attn, out_tel, nullptr);
+}
+
+extern "C" esmc_status_t esmc_flash_decode_metal_mma_bench(
+    const esmc_kv_pool_t* pool, const uint32_t* seq_ids, uint32_t n_particles,
+    uint32_t n_heads, uint32_t n_kv_heads, uint32_t head_dim,
+    const float* queries, float inv_sqrt_d, uint32_t warmup_iters, uint32_t bench_iters,
+    float* out_attn, double* out_gflops) {
+    return run_flash_metal_impl(
+        pool, seq_ids, n_particles, n_heads, n_kv_heads, head_dim,
+        queries, inv_sqrt_d, warmup_iters, bench_iters, out_attn, nullptr, out_gflops);
 }
 
 extern "C" esmc_status_t esmc_flash_decode_metal_batched(

@@ -112,7 +112,7 @@ $(BUILD)/metal_mma.o: core/metal/metal_mma.mm core/metal/metal_internal.hpp core
 $(BUILD)/metal_resident_decode.o: core/metal/metal_resident_decode.mm core/metal/metal_internal.hpp | $(BUILD)
 	$(CXX) -x objective-c++ $(REL_FLAGS) -fPIC -fobjc-arc -DESMC_ENABLE_METAL=1 -c $< -o $@
 
-$(BUILD)/metal_flash.o: core/metal/metal_flash.mm core/metal/metal_internal.hpp core/metal/metal_shaders_flash.h core/kv/kv_internal.hpp | $(BUILD)
+$(BUILD)/metal_flash.o: core/metal/metal_flash.mm core/metal/metal_internal.hpp core/metal/metal_shaders_flash.h core/metal/metal_flash_mma_shaders.h core/kv/kv_internal.hpp | $(BUILD)
 	$(CXX) -x objective-c++ $(REL_FLAGS) -Icore/kv -fPIC -fobjc-arc -DESMC_ENABLE_METAL=1 -c $< -o $@
 endif
 
