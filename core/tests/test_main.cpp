@@ -32,6 +32,7 @@ int test_extra_quants_resident();
 int test_gpu_graph();
 int test_ternary();
 int test_chunked_prefill();
+int test_adaptive_smc();
 int test_diff_fuzz();
 
 struct TestCase {
@@ -86,6 +87,7 @@ int main() {
     register_test("metal/gpu_graph_4layer_zero_sync", test_gpu_graph);
     register_test("bitnet/ternary_tq1_tq2_lut_metal", test_ternary);
     register_test("prefill/sarathi_chunked_mixed_batch", test_chunked_prefill);
+    register_test("smc/anytime_adaptive_n_cow", test_adaptive_smc);
     register_test("formal/diff_fuzz_10000_cases", test_diff_fuzz);
 
     int failed = 0;

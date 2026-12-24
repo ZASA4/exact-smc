@@ -37,6 +37,7 @@ LIB_SRCS := \
   core/smc/speculative_smc.cpp \
   core/smc/tree_speculative.cpp \
   core/smc/tree_adaptive_draft.cpp \
+  core/smc/adaptive_smc.cpp \
   core/kv/attention_kernel.cpp \
   core/kv/kv_pool.cpp \
   core/kv/radix_paged_kv.cpp \
@@ -99,6 +100,7 @@ TEST_SRCS := \
   core/tests/test_gpu_graph.cpp \
   core/tests/test_ternary.cpp \
   core/tests/test_chunked_prefill.cpp \
+  core/tests/test_adaptive_smc.cpp \
   core/tests/test_diff_fuzz.cpp
 
 BENCH_SRCS := \
