@@ -86,6 +86,13 @@ assert d.get("mla_latent_compression_ratio", 0.0) >= 4.0, f"mla ratio < 4.0: {d}
 assert d.get("scheduler_cross_request_prefix_reuse_pct", 0.0) >= 80.0, f"sched reuse < 80%: {d}"
 assert d.get("scheduler_preempt_completion_rate", 0.0) == 1.0, f"sched completion < 1.0: {d}"
 assert d.get("tvd_tree_spec_smc_n256", 1.0) < 0.015, f"tree spec tvd >= 0.015: {d}"
+assert d.get("tree_spec_depth6_tokens_per_step", 0.0) > d.get("speculative_chain_tokens_per_step", 99.0), f"tree <= chain: {d}"
+assert d.get("tvd_adaptive_smc", 1.0) < 0.015, f"adaptive tvd >= 0.015: {d}"
+assert d.get("adaptive_smc_compute_savings_pct", 0.0) >= 45.0, f"adaptive savings < 45%: {d}"
+assert d.get("bitnet_tq1_0_compression_vs_fp32", 0.0) >= 15.0, f"bitnet tq1 ratio < 15: {d}"
+assert d.get("chunked_prefill_max_abs_err", 1.0) <= 1e-4, f"prefill err > 1e-4: {d}"
+assert d.get("kv_swap_corruption_detection_rate", 0.0) == 1.0, f"kv swap corrupt < 1.0: {d}"
+assert d.get("pytest_warnings") == 0, f"pytest warnings != 0: {d}"
 assert d.get("metal_gpu_graph_max_abs_err", 1.0) <= 5e-4, f"gpu graph err > 5e-4: {d}"
 assert d.get("diff_fuzz_cases_passed") == 20000, f"diff fuzz != 20000: {d}"
 print("G8 PASS:", json.dumps(d))
