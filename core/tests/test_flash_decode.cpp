@@ -166,13 +166,13 @@ int test_flash_decode() {
 
     double eg = 0.0, mg = 0.0, rg = 0.0, gf1k = 0.0;
     if (run_gqa_case(1008u, &eg, &mg, &rg, &gf1k) != 0) return 6;
-    if (eg > 1e-5 || mg > 2e-4 || rg < 90.0) {
+    if (eg > 1e-5 || mg > 1e-3 || rg < 90.0) {
         std::fprintf(stderr, "FAIL: GQA-1k flash cpu=%.3e metal=%.3e red=%.2f%%\n", eg, mg, rg);
         return 7;
     }
     double eg2 = 0.0, mg2 = 0.0, rg2 = 0.0, gf2k = 0.0;
     if (run_gqa_case(2032u, &eg2, &mg2, &rg2, &gf2k) != 0) return 7;
-    if (eg2 > 1e-5 || mg2 > 2e-4 || rg2 < 95.0) {
+    if (eg2 > 1e-5 || mg2 > 1e-3 || rg2 < 95.0) {
         std::fprintf(stderr, "FAIL: GQA-2k flash cpu=%.3e metal=%.3e red=%.2f%%\n", eg2, mg2, rg2);
         return 7;
     }

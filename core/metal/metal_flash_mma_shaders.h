@@ -19,10 +19,33 @@ struct FlashMmaParams {
     float inv_sqrt_d;
 };
 
-// Tiled simdgroup_float8x8 FlashAttention-2 Split-K kernel.
-// Grid: (ceil(n_particles / 16), n_heads, n_splits)
-// Threadgroup: 64 threads (2 simdgroups, 8 particles each = 16 particles per TG).
-// Shared K/V [16, head_dim] tiles loaded into SRAM once and reused across both simdgroups.
+inline void load_kv_tile_f16(
+    device const float* prefix_k,
+    device const float* prefix_v,
+    threadgroup half* dst_k,
+    threadgroup half* dst_v,
+    uint t0, uint tile_len, uint hd, uint kv_dim, uint kv_off, uint tid) {
+    const uint hd4 = hd >> 2;
+    const uint total_kv4 = 16u * hd4;
+    threadgroup half4* dk4 = reinterpret_cast<threadgroup half4*>(dst_k);
+    threadgroup half4* dv4 = reinterpret_cast<threadgroup half4*>(dst_v);
+    for (uint i = tid; i < total_kv4; i += 64u) {
+        const uint kr = i / hd4;
+        const uint kc4 = i - kr * hd4;
+        if (kr < tile_len) {
+            const ulong src = ulong(t0 + kr) * ulong(kv_dim) + kv_off + (kc4 << 2);
+            dk4[i] = half4(*reinterpret_cast<const device float4*>(prefix_k + src));
+            dv4[i] = half4(*reinterpret_cast<const device float4*>(prefix_v + src));
+        } else {
+            dk4[i] = half4(0.0h);
+            dv4[i] = half4(0.0h);
+        }
+    }
+}
+
+// Mixed-precision simdgroup_half8x8 FlashAttention-2 Split-K kernel with double-buffered FP16 SRAM
+// and FP32 online-softmax + output accumulators.
+// Total threadgroup SRAM: 8 KB K + 8 KB V + 0.5 KB P + 1 KB S + 8 KB O = 25.5 KB (< 32 KB).
 kernel void flash_decode_mma_part_kernel(
     device const float* queries [[buffer(0)]],
     device const float* prefix_k [[buffer(1)]],
@@ -49,33 +72,33 @@ kernel void flash_decode_mma_part_kernel(
     const uint kv_off = kvh * hd;
     const uint nd = hd >> 3;
 
-    // 8 KB K + 8 KB V + 1 KB S/P + 8 KB O = 25 KB threadgroup SRAM (< 32 KB).
-    threadgroup float tg_k[16u * 128u];
-    threadgroup float tg_v[16u * 128u];
+    threadgroup half tg_k[2][16u * 128u];
+    threadgroup half tg_v[2][16u * 128u];
+    threadgroup half tg_p[2u * 8u * 16u];
     threadgroup float tg_s[2u * 8u * 16u];
     threadgroup float tg_o[2u * 8u * 128u];
 
+    threadgroup half* p_ptr = tg_p + sg_id * 128u;
     threadgroup float* s_ptr = tg_s + sg_id * 128u;
     threadgroup float* o_ptr = tg_o + sg_id * 1024u;
+    threadgroup half* q_stage = tg_k[0] + sg_id * 1024u;
 
     for (uint i = lane; i < 8u * hd; i += 32u) {
         const uint r = i / hd;
         const uint c = i - r * hd;
         const uint pid = q_sg_base + r;
-        o_ptr[i] = (pid < p.n_particles)
-            ? queries[(ulong(pid) * ulong(p.n_heads) + ulong(head)) * ulong(hd) + c]
-            : 0.0f;
+        q_stage[i] = (pid < p.n_particles)
+            ? half(queries[(ulong(pid) * ulong(p.n_heads) + ulong(head)) * ulong(hd) + c])
+            : half(0.0h);
+        o_ptr[i] = 0.0f;
     }
     simdgroup_barrier(mem_flags::mem_threadgroup);
 
-    simdgroup_float8x8 q_mat[16];
+    simdgroup_half8x8 q_mat[16];
     for (uint d = 0u; d < nd; ++d) {
-        simdgroup_load(q_mat[d], o_ptr, hd, ulong2(d * 8u, 0u), false);
+        simdgroup_load(q_mat[d], q_stage, hd, ulong2(d * 8u, 0u), false);
     }
-    simdgroup_barrier(mem_flags::mem_threadgroup);
-
-    for (uint i = lane; i < 8u * hd; i += 32u) o_ptr[i] = 0.0f;
-    simdgroup_barrier(mem_flags::mem_threadgroup);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
 
     float m_row = -INFINITY;
     float l_row = 0.0f;
@@ -88,32 +111,28 @@ kernel void flash_decode_mma_part_kernel(
     const uint t_start = min(split * chunk, p.prefix_len);
     const uint t_end = min(t_start + chunk, p.prefix_len);
 
+    uint buf = 0u;
+    if (t_start < t_end) {
+        load_kv_tile_f16(prefix_k, prefix_v, tg_k[0], tg_v[0],
+                         t_start, min(16u, t_end - t_start), hd, kv_dim, kv_off, tid);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+
     for (uint t0 = t_start; t0 < t_end; t0 += 16u) {
         const uint tile_len = min(16u, t_end - t0);
-        const uint hd4 = hd >> 2;
-        const uint total_kv4 = 16u * hd4;
-        threadgroup float4* tg_k4 = reinterpret_cast<threadgroup float4*>(tg_k);
-        threadgroup float4* tg_v4 = reinterpret_cast<threadgroup float4*>(tg_v);
-        for (uint i = tid; i < total_kv4; i += 64u) {
-            const uint kr = i / hd4;
-            const uint kc4 = i - kr * hd4;
-            if (kr < tile_len) {
-                const ulong src = ulong(t0 + kr) * ulong(kv_dim) + kv_off + (kc4 << 2);
-                tg_k4[i] = *reinterpret_cast<const device float4*>(prefix_k + src);
-                tg_v4[i] = *reinterpret_cast<const device float4*>(prefix_v + src);
-            } else {
-                tg_k4[i] = float4(0.0f);
-                tg_v4[i] = float4(0.0f);
-            }
+        const uint next_t0 = t0 + 16u;
+        const uint next_buf = buf ^ 1u;
+        if (next_t0 < t_end) {
+            load_kv_tile_f16(prefix_k, prefix_v, tg_k[next_buf], tg_v[next_buf],
+                             next_t0, min(16u, t_end - next_t0), hd, kv_dim, kv_off, tid);
         }
-        threadgroup_barrier(mem_flags::mem_threadgroup);
 
         simdgroup_float8x8 s0 = make_filled_simdgroup_matrix<float, 8, 8>(0.0f);
         simdgroup_float8x8 s1 = make_filled_simdgroup_matrix<float, 8, 8>(0.0f);
         for (uint d = 0u; d < nd; ++d) {
-            simdgroup_float8x8 k0, k1;
-            simdgroup_load(k0, tg_k, hd, ulong2(d * 8u, 0u), true);
-            simdgroup_load(k1, tg_k, hd, ulong2(d * 8u, 8u), true);
+            simdgroup_half8x8 k0, k1;
+            simdgroup_load(k0, tg_k[buf], hd, ulong2(d * 8u, 0u), true);
+            simdgroup_load(k1, tg_k[buf], hd, ulong2(d * 8u, 8u), true);
             simdgroup_multiply_accumulate(s0, q_mat[d], k0, s0);
             simdgroup_multiply_accumulate(s1, q_mat[d], k1, s1);
         }
@@ -124,6 +143,7 @@ kernel void flash_decode_mma_part_kernel(
         float alpha = 1.0f;
         if (is_owner) {
             threadgroup float* sr = s_ptr + row_idx * 16u;
+            threadgroup half* pr = p_ptr + row_idx * 16u;
             float tile_max = -INFINITY;
             for (uint c = 0u; c < tile_len; ++c) {
                 const float sc = sr[c] * p.inv_sqrt_d;
@@ -135,10 +155,10 @@ kernel void flash_decode_mma_part_kernel(
             float l_tile = 0.0f;
             for (uint c = 0u; c < tile_len; ++c) {
                 const float pv = exp(sr[c] - m_new);
-                sr[c] = pv;
+                pr[c] = half(pv);
                 l_tile += pv;
             }
-            for (uint c = tile_len; c < 16u; ++c) sr[c] = 0.0f;
+            for (uint c = tile_len; c < 16u; ++c) pr[c] = half(0.0h);
             l_row = l_row * alpha + l_tile;
             m_row = m_new;
         }
@@ -151,19 +171,21 @@ kernel void flash_decode_mma_part_kernel(
         }
         simdgroup_barrier(mem_flags::mem_threadgroup);
 
-        simdgroup_float8x8 p0, p1;
-        simdgroup_load(p0, s_ptr, 16u, ulong2(0u, 0u), false);
-        simdgroup_load(p1, s_ptr, 16u, ulong2(8u, 0u), false);
+        simdgroup_half8x8 p0, p1;
+        simdgroup_load(p0, p_ptr, 16u, ulong2(0u, 0u), false);
+        simdgroup_load(p1, p_ptr, 16u, ulong2(8u, 0u), false);
         for (uint d = 0u; d < nd; ++d) {
-            simdgroup_float8x8 o_mat, v0, v1;
+            simdgroup_float8x8 o_mat;
+            simdgroup_half8x8 v0, v1;
             simdgroup_load(o_mat, o_ptr, hd, ulong2(d * 8u, 0u), false);
-            simdgroup_load(v0, tg_v, hd, ulong2(d * 8u, 0u), false);
-            simdgroup_load(v1, tg_v, hd, ulong2(d * 8u, 8u), false);
+            simdgroup_load(v0, tg_v[buf], hd, ulong2(d * 8u, 0u), false);
+            simdgroup_load(v1, tg_v[buf], hd, ulong2(d * 8u, 8u), false);
             simdgroup_multiply_accumulate(o_mat, p0, v0, o_mat);
             simdgroup_multiply_accumulate(o_mat, p1, v1, o_mat);
             simdgroup_store(o_mat, o_ptr, hd, ulong2(d * 8u, 0u), false);
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
+        buf = next_buf;
     }
 
     for (uint r = 0u; r < 8u; ++r) {
