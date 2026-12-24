@@ -27,6 +27,7 @@ int test_twisted_smc();
 int test_speculative_smc();
 int test_tree_spec();
 int test_batched_model();
+int test_multi_arch();
 int test_extra_quants_resident();
 int test_gpu_graph();
 int test_diff_fuzz();
@@ -78,6 +79,7 @@ int main() {
     register_test("smc/speculative_exact_rejection", test_speculative_smc);
     register_test("smc/tree_topology_speculative", test_tree_spec);
     register_test("model/batched_q4_k_m_decode", test_batched_model);
+    register_test("model/multi_arch_llama_qwen_gemma_mla", test_multi_arch);
     register_test("gguf_metal/extra_quants_resident_1cmdbuf", test_extra_quants_resident);
     register_test("metal/gpu_graph_4layer_zero_sync", test_gpu_graph);
     register_test("formal/diff_fuzz_5000_cases", test_diff_fuzz);

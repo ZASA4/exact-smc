@@ -58,6 +58,7 @@ LIB_SRCS := \
   core/model/transformer_ops.cpp \
   core/model/gguf_transformer.cpp \
   core/model/batched_decode.cpp \
+  core/model/multi_arch_loader.cpp \
   core/memory/lyapunov_fast_state.cpp \
   core/pcec/sha256_merkle.cpp \
   core/pcec/sha512.cpp \
@@ -89,6 +90,7 @@ TEST_SRCS := \
   core/tests/test_speculative_smc.cpp \
   core/tests/test_tree_spec.cpp \
   core/tests/test_batched_model.cpp \
+  core/tests/test_multi_arch.cpp \
   core/tests/test_extra_quants_resident.cpp \
   core/tests/test_gpu_graph.cpp \
   core/tests/test_diff_fuzz.cpp

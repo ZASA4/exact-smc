@@ -50,11 +50,23 @@ def probe_local_gguf() -> list[dict[str, object]]:
                     continue
                 magic, version = struct.unpack("<II", hdr)
                 if magic == _GGUF_MAGIC:
+                    arch = "unknown"
+                    quants: dict[str, int] = {}
+                    try:
+                        with GgufFile(str(entry)) as g:
+                            arch = g.get_str("general.architecture") or "llama"
+                            for t in g.tensors():
+                                tname = str(t.get("type", "unknown"))
+                                quants[tname] = quants.get(tname, 0) + 1
+                    except Exception:
+                        pass
                     found.append(
                         {
                             "path": str(entry),
                             "version": version,
                             "size_bytes": entry.stat().st_size,
+                            "architecture": arch,
+                            "quant_coverage": quants,
                         }
                     )
             except OSError:
