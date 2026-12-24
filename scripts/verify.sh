@@ -87,7 +87,7 @@ assert d.get("scheduler_cross_request_prefix_reuse_pct", 0.0) >= 80.0, f"sched r
 assert d.get("scheduler_preempt_completion_rate", 0.0) == 1.0, f"sched completion < 1.0: {d}"
 assert d.get("tvd_tree_spec_smc_n256", 1.0) < 0.015, f"tree spec tvd >= 0.015: {d}"
 assert d.get("metal_gpu_graph_max_abs_err", 1.0) <= 5e-4, f"gpu graph err > 5e-4: {d}"
-assert d.get("diff_fuzz_cases_passed") == 10000, f"diff fuzz != 10000: {d}"
+assert d.get("diff_fuzz_cases_passed") == 20000, f"diff fuzz != 20000: {d}"
 print("G8 PASS:", json.dumps(d))
 '
 else

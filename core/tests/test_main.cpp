@@ -92,7 +92,7 @@ int main() {
     register_test("smc/anytime_adaptive_n_cow", test_adaptive_smc);
     register_test("kv/nvme_sha256_swap_tier", test_kv_swap);
     register_test("obs/lockfree_metrics_ring", test_metrics);
-    register_test("formal/diff_fuzz_10000_cases", test_diff_fuzz);
+    register_test("formal/diff_fuzz_20000_cases", test_diff_fuzz);
 
     int failed = 0;
     for (const auto& tc : registry()) {

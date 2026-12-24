@@ -1,42 +1,12 @@
 #include "test_fuzz_helpers.hpp"
+#include "test_fuzz_part2.hpp"
 
 #include <cstdio>
 
 namespace {
 
-int fuzz_tree_spec_1000(uint64_t& rng) {
-    esmc_spec_tree_t tree{};
-    tree.num_nodes = 5;
-    tree.parent[0] = -1; tree.token_id[0] = 0;
-    tree.parent[1] = 0; tree.token_id[1] = 0;
-    tree.parent[2] = 0; tree.token_id[2] = 1;
-    tree.parent[3] = 1; tree.token_id[3] = 2;
-    tree.parent[4] = 2; tree.token_id[4] = 3;
-    if (esmc_tree_build_masks(&tree) != ESMC_OK) return -1;
-
-    uint64_t srng = 0x99887766ULL;
-    float dq[5]{}, lg[20]{};
-    double psi[5]{};
-    uint8_t vm[20]{};
-    uint32_t em[ESMC_TREE_MAX_NODES]{};
-    for (int i = 0; i < 1000; ++i) {
-        for (int n = 0; n < 5; ++n) {
-            dq[n] = float(fuzz_p7::xorshift(rng) % 10u) * 0.08f;
-            psi[n] = double(int(fuzz_p7::xorshift(rng) % 10u) - 5) * 0.1;
-            for (int v = 0; v < 4; ++v) {
-                lg[n * 4 + v] = float(int(fuzz_p7::xorshift(rng) % 20u) - 10) * 0.3f;
-                vm[n * 4 + v] = uint8_t(fuzz_p7::xorshift(rng) % 2u);
-            }
-        }
-        esmc_tree_spec_result_t r{};
-        if (esmc_tree_spec_smc_step(&tree, 4, dq, lg, vm, psi, 0.0, &srng, em, &r) != ESMC_OK) return -1;
-        if (!std::isfinite(r.delta_log_weight) || !std::isfinite(r.final_log_psi)) return -1;
-    }
-    return 1000;
-}
-
-int fuzz_trie_utf8_1500(uint64_t& rng) {
-    for (int i = 0; i < 1500; ++i) {
+int fuzz_trie_utf8_2500(uint64_t& rng) {
+    for (int i = 0; i < 2500; ++i) {
         esmc_utf8_state_t st{0, 0x80u, 0xBFu, 0};
         const int len = 1 + int(fuzz_p7::xorshift(rng) % 8u);
         bool ok = true;
@@ -46,10 +16,10 @@ int fuzz_trie_utf8_1500(uint64_t& rng) {
         }
         if (ok && (st.expected_cont > 3u || st.min_cont > st.max_cont)) return -1;
     }
-    return 1500;
+    return 2500;
 }
 
-int fuzz_ed25519_pcec_1500(uint64_t& rng) {
+int fuzz_ed25519_pcec_3000(uint64_t& rng) {
     uint8_t leaves[6][32]{};
     for (int l = 0; l < 6; ++l) for (int j = 0; j < 32; ++j) leaves[l][j] = uint8_t(l * 31 + j);
     const uint8_t hkey[16] = "exact-smc-fuzz!";
@@ -63,19 +33,19 @@ int fuzz_ed25519_pcec_1500(uint64_t& rng) {
     if (esmc_pcec_sign_ed25519(&cert, sk, sig) != ESMC_OK) return -1;
     if (esmc_pcec_verify_ed25519(&cert, pk, sig) != 1) return -1;
 
-    // 1,200 HMAC-SHA256 PCEC single-bit tamper checks.
-    for (int i = 0; i < 1200; ++i) {
+    // 2,000 HMAC-SHA256 PCEC single-bit tamper checks.
+    for (int i = 0; i < 2000; ++i) {
         esmc_pcec_t bad = cert;
         auto* raw = reinterpret_cast<uint8_t*>(&bad);
         raw[fuzz_p7::xorshift(rng) % sizeof(bad)] ^= uint8_t(1u << (fuzz_p7::xorshift(rng) & 7u));
         if (esmc_pcec_verify(&bad, hkey, sizeof(hkey)) != 0) return -1;
     }
-    // 250 Ed25519 S >= L malleability attacks (instant canonical scalar reject).
+    // 700 Ed25519 S >= L malleability attacks.
     constexpr uint8_t kL[32] = {
         0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10
     };
-    for (int i = 0; i < 250; ++i) {
+    for (int i = 0; i < 700; ++i) {
         uint8_t mal[64]; std::memcpy(mal, sig, 64);
         uint32_t carry = 0;
         const uint32_t mult = uint32_t(i + 1);
@@ -85,30 +55,46 @@ int fuzz_ed25519_pcec_1500(uint64_t& rng) {
         }
         if (esmc_pcec_verify_ed25519(&cert, pk, mal) != 0) return -1;
     }
-    // 50 full Ed25519 curve-point signature bit-flip rejections.
-    for (int i = 0; i < 50; ++i) {
+    // 200 single Ed25519 signature bit-flip rejections.
+    for (int i = 0; i < 200; ++i) {
         uint8_t bad[64]; std::memcpy(bad, sig, 64);
         bad[fuzz_p7::xorshift(rng) % 64u] ^= uint8_t(1u << (fuzz_p7::xorshift(rng) & 7u));
         if (esmc_pcec_verify_ed25519(&cert, pk, bad) != 0) return -1;
     }
-    return 1500;
+    // 100 batch-4 Ed25519 tamper detection rejections.
+    const uint8_t* msgs[4] = {cert.merkle_root, cert.merkle_root, cert.merkle_root, cert.merkle_root};
+    const size_t lens[4] = {32u, 32u, 32u, 32u};
+    const uint8_t* pks[4] = {pk, pk, pk, pk};
+    for (int i = 0; i < 100; ++i) {
+        uint8_t bsig[64]; std::memcpy(bsig, sig, 64);
+        const size_t vic = size_t(i & 3);
+        bsig[fuzz_p7::xorshift(rng) % 64u] ^= uint8_t(1u << (fuzz_p7::xorshift(rng) & 7u));
+        const uint8_t* sigs[4] = {sig, sig, sig, sig};
+        sigs[vic] = bsig;
+        size_t first_bad = 99;
+        if (esmc_ed25519_verify_batch(msgs, lens, pks, sigs, 4u, &first_bad) != 0 || first_bad != vic) {
+            return -1;
+        }
+    }
+    return 3000;
 }
 
 }
 
 int test_diff_fuzz() {
     uint64_t rng = 0xDEADC0DEBEEFCAFEULL;
-    const int c1 = fuzz_p7::fuzz_gguf_1500(rng);
-    const int c2 = fuzz_p7::fuzz_quants_2000(rng);
-    const int c3 = fuzz_p7::fuzz_multi_arch_1000(rng);
-    const int c4 = fuzz_p7::fuzz_kv_sched_1500(rng);
-    const int c5 = fuzz_tree_spec_1000(rng);
-    const int c6 = fuzz_trie_utf8_1500(rng);
-    const int c7 = fuzz_ed25519_pcec_1500(rng);
-    if (c1 < 0 || c2 < 0 || c3 < 0 || c4 < 0 || c5 < 0 || c6 < 0 || c7 < 0) return 1;
-    const int total = c1 + c2 + c3 + c4 + c5 + c6 + c7;
-    if (total != 10000) return 2;
-    std::printf("  DiffFuzz: %d/10000 passed (gguf=%d quants=%d arch=%d kv_sched=%d tree=%d trie=%d ed_pcec=%d)\n",
-                total, c1, c2, c3, c4, c5, c6, c7);
+    const int c1 = fuzz_p7::fuzz_gguf_2000(rng);
+    const int c2 = fuzz_p7::fuzz_quants_2000(rng) + fuzz_p8::fuzz_ternary_1000(rng);
+    const int c3 = fuzz_p7::fuzz_multi_arch_1000(rng) + fuzz_p8::fuzz_prefill_1000(rng);
+    const int c4 = fuzz_p7::fuzz_kv_sched_1500(rng) + fuzz_p8::fuzz_kv_swap_1500(rng);
+    const int c5 = fuzz_p8::fuzz_adaptive_and_tree_2500(rng);
+    const int c6 = fuzz_trie_utf8_2500(rng);
+    const int c7 = fuzz_ed25519_pcec_3000(rng);
+    const int c8 = fuzz_p8::fuzz_metrics_wraparound_2000(rng);
+    if (c1 != 2000 || c2 != 3000 || c3 != 2000 || c4 != 3000 ||
+        c5 != 2500 || c6 != 2500 || c7 != 3000 || c8 != 2000) return 1;
+    const int total = c1 + c2 + c3 + c4 + c5 + c6 + c7 + c8;
+    std::printf("  DiffFuzz: %d/20000 passed (gguf=%d q10=%d arch_pf=%d kv_swap=%d adapt_tree=%d trie=%d ed=%d met=%d)\n",
+                total, c1, c2, c3, c4, c5, c6, c7, c8);
     return 0;
 }

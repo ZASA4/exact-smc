@@ -26,9 +26,9 @@ inline uint64_t xorshift(uint64_t& s) {
     return s;
 }
 
-inline int fuzz_gguf_1500(uint64_t& rng) {
+inline int fuzz_gguf_2000(uint64_t& rng) {
     std::vector<uint8_t> buf(256);
-    for (int i = 0; i < 1500; ++i) {
+    for (int i = 0; i < 2000; ++i) {
         const size_t sz = (i % 7 == 0) ? size_t(xorshift(rng) % 24u) : (32u + size_t(xorshift(rng) % 200u));
         buf.resize(sz);
         for (auto& b : buf) b = uint8_t(xorshift(rng) & 0xFFu);
@@ -45,7 +45,7 @@ inline int fuzz_gguf_1500(uint64_t& rng) {
         esmc_gguf_t* g = nullptr;
         if (esmc_gguf_open_buffer(buf.data(), buf.size(), &g) == ESMC_OK && g) esmc_gguf_close(g);
     }
-    return 1500;
+    return 2000;
 }
 
 inline int fuzz_quants_2000(uint64_t& rng) {
