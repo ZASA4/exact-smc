@@ -71,6 +71,7 @@ echo "G5 PASS"
 
 echo "=== G6: Release test suite ==="
 ./build/test_suite
+./build/test_zero_malloc
 echo "G6 PASS"
 
 echo "=== G7: Python runtime tests ==="

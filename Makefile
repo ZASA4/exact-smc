@@ -32,6 +32,7 @@ LIB_SRCS := \
   core/src/hw_caps.cpp \
   core/src/thread_pool.cpp \
   core/src/metrics_ring.cpp \
+  core/src/decode_arena.cpp \
   core/smc/log_softmax.cpp \
   core/smc/smc_engine.cpp \
   core/smc/twisted_potential.cpp \
@@ -116,6 +117,7 @@ TEST_SRCS := \
   core/tests/test_moe.cpp \
   core/tests/test_formal_smc.cpp \
   core/tests/test_constraints.cpp \
+  core/tests/test_arena.cpp \
   core/tests/test_diff_fuzz.cpp
 
 BENCH_SRCS := \
@@ -126,7 +128,7 @@ BENCH_SRCS := \
 
 all: release
 
-release: $(LIB_TARGET) $(BUILD)/test_suite $(if $(BENCH_SRCS),$(BUILD)/bench_runner)
+release: $(LIB_TARGET) $(BUILD)/test_suite $(BUILD)/test_zero_malloc $(if $(BENCH_SRCS),$(BUILD)/bench_runner)
 
 $(BUILD):
 	@mkdir -p $(BUILD)
@@ -168,6 +170,9 @@ $(LIB_TARGET): $(LIB_SRCS) $(REL_METAL_SRC) $(METAL_OBJ) | $(BUILD)
 
 $(BUILD)/test_suite: $(TEST_SRCS) $(LIB_TARGET) | $(BUILD)
 	$(CXX) $(REL_FLAGS) -o $@ $(TEST_SRCS) -L$(BUILD) -lexact_smc $(RPATH_FLAG)
+
+$(BUILD)/test_zero_malloc: core/tests/test_zero_malloc.cpp $(LIB_TARGET) | $(BUILD)
+	$(CXX) $(REL_FLAGS) -o $@ core/tests/test_zero_malloc.cpp -L$(BUILD) -lexact_smc $(RPATH_FLAG)
 
 ifneq ($(BENCH_SRCS),)
 $(BUILD)/bench_runner: $(BENCH_SRCS) $(LIB_TARGET) | $(BUILD)
