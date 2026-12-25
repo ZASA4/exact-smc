@@ -76,7 +76,8 @@ LIB_SRCS := \
   core/pcec/merkle_proof.cpp \
   core/pcec/sha512.cpp \
   core/pcec/ed25519.cpp \
-  core/pcec/ed25519_batch.cpp
+  core/pcec/ed25519_batch.cpp \
+  core/pcec/replay_audit.cpp
 
 SAN_SRCS := $(LIB_SRCS) core/metal/metal_fallback.cpp core/metal/metal_fused_fallback.cpp core/metal/metal_mma_fallback.cpp core/metal/metal_resident_fallback.cpp core/metal/metal_flash_fallback.cpp core/metal/metal_gpu_graph_fallback.cpp core/metal/metal_smc_graph_fallback.cpp core/metal/metal_ternary_fallback.cpp
 
@@ -118,6 +119,7 @@ TEST_SRCS := \
   core/tests/test_formal_smc.cpp \
   core/tests/test_constraints.cpp \
   core/tests/test_arena.cpp \
+  core/tests/test_replay.cpp \
   core/tests/test_diff_fuzz.cpp
 
 BENCH_SRCS := \

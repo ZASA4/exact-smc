@@ -41,6 +41,7 @@ int test_moe();
 int test_formal_smc();
 int test_constraints();
 int test_arena();
+int test_replay();
 int test_diff_fuzz();
 
 struct TestCase {
@@ -104,6 +105,7 @@ int main() {
     register_test("smc/del_moral_and_bfs_pruning", test_formal_smc);
     register_test("semantic/json_schema_interval_solver", test_constraints);
     register_test("core/decode_arena_bounds_and_align", test_arena);
+    register_test("pcec/deterministic_forensic_replay", test_replay);
     register_test("formal/diff_fuzz_20000_cases", test_diff_fuzz);
 
     int failed = 0;
