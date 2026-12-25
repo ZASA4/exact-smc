@@ -39,6 +39,7 @@ LIB_SRCS := \
   core/smc/tree_speculative.cpp \
   core/smc/tree_adaptive_draft.cpp \
   core/smc/adaptive_smc.cpp \
+  core/smc/formal_smc.cpp \
   core/kv/attention_kernel.cpp \
   core/kv/kv_pool.cpp \
   core/kv/radix_paged_kv.cpp \
@@ -111,6 +112,7 @@ TEST_SRCS := \
   core/tests/test_iq_quants.cpp \
   core/tests/test_gguf_ext.cpp \
   core/tests/test_moe.cpp \
+  core/tests/test_formal_smc.cpp \
   core/tests/test_diff_fuzz.cpp
 
 BENCH_SRCS := \
