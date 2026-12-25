@@ -26,9 +26,9 @@ inline uint64_t xorshift(uint64_t& s) {
     return s;
 }
 
-inline int fuzz_gguf_2000(uint64_t& rng) {
+inline int fuzz_gguf_5000(uint64_t& rng) {
     std::vector<uint8_t> buf(256);
-    for (int i = 0; i < 2000; ++i) {
+    for (int i = 0; i < 5000; ++i) {
         const size_t sz = (i % 7 == 0) ? size_t(xorshift(rng) % 24u) : (32u + size_t(xorshift(rng) % 200u));
         buf.resize(sz);
         for (auto& b : buf) b = uint8_t(xorshift(rng) & 0xFFu);
@@ -45,10 +45,10 @@ inline int fuzz_gguf_2000(uint64_t& rng) {
         esmc_gguf_t* g = nullptr;
         if (esmc_gguf_open_buffer(buf.data(), buf.size(), &g) == ESMC_OK && g) esmc_gguf_close(g);
     }
-    return 2000;
+    return 5000;
 }
 
-inline int fuzz_quants_2000(uint64_t& rng) {
+inline int fuzz_quants_4000(uint64_t& rng) {
     constexpr size_t kRows = 4, kCols = 256;
     std::vector<float> x(kCols), f32(kRows * kCols), yr(kRows), ym(kRows);
     std::vector<uint16_t> f16(kRows * kCols);
@@ -58,7 +58,7 @@ inline int fuzz_quants_2000(uint64_t& rng) {
     std::vector<esmc_block_q5_K_t> q5k(kRows);
     std::vector<esmc_block_q6_K_t> q6k(kRows);
 
-    for (int i = 0; i < 2000; ++i) {
+    for (int i = 0; i < 4000; ++i) {
         const uint16_t d = esmc_fp32_to_fp16(0.005f + 0.001f * float(xorshift(rng) % 16u));
         const uint16_t dm = esmc_fp32_to_fp16(0.002f + 0.001f * float(xorshift(rng) % 8u));
         for (size_t c = 0; c < kCols; ++c) x[c] = float(int(xorshift(rng) % 21u) - 10) * 0.05f;
@@ -130,10 +130,10 @@ inline int fuzz_quants_2000(uint64_t& rng) {
         for (size_t r = 0; r < kRows; ++r) err = std::max(err, std::fabs(double(yr[r] - ym[r])));
         if (!std::isfinite(err) || err > 5e-4) return -1;
     }
-    return 2000;
+    return 4000;
 }
 
-inline int fuzz_multi_arch_1000(uint64_t& rng) {
+inline int fuzz_multi_arch_2000(uint64_t& rng) {
     esmc_arch_config_t cfg{};
     cfg.dim = 16; cfg.n_heads = 4; cfg.n_kv_heads = 4; cfg.head_dim = 4; cfg.kv_lora_rank = 4;
     cfg.rms_eps = 1e-5f;
@@ -144,7 +144,7 @@ inline int fuzz_multi_arch_1000(uint64_t& rng) {
         w_uk[i] = 0.05f * float(int(xorshift(rng) % 7u) - 3);
         w_uv[i] = 0.05f * float(int(xorshift(rng) % 7u) - 3);
     }
-    for (int i = 0; i < 1000; ++i) {
+    for (int i = 0; i < 2000; ++i) {
         for (int d = 0; d < 16; ++d) {
             x[d] = 0.1f * float(int(xorshift(rng) % 15u) - 7);
             w[d] = 0.1f * float(int(xorshift(rng) % 9u) - 4);
@@ -169,14 +169,14 @@ inline int fuzz_multi_arch_1000(uint64_t& rng) {
         }
         for (float v : out) if (!std::isfinite(v)) return -1;
     }
-    return 1000;
+    return 2000;
 }
 
-inline int fuzz_kv_sched_1500(uint64_t& rng) {
+inline int fuzz_kv_sched_3000(uint64_t& rng) {
     constexpr uint32_t kDim = 32;
     std::vector<float> k(kDim), v(kDim), outs(2 * kDim);
     const float qs[2 * kDim]{};
-    for (int i = 0; i < 1000; ++i) {
+    for (int i = 0; i < 2000; ++i) {
         const auto mode = (i % 2 == 0) ? ESMC_KV_Q8_0 : ESMC_KV_Q4_0;
         esmc_kv_quant_pool_t* pool = nullptr;
         if (esmc_kv_quant_pool_create(mode, kDim, 4, 2, 16, &pool) != ESMC_OK) return -1;
@@ -201,7 +201,7 @@ inline int fuzz_kv_sched_1500(uint64_t& rng) {
     }
     const esmc_scheduler_cfg_t scfg{12u, 4u, 4u};
     const uint32_t sys[8] = {10, 11, 12, 13, 14, 15, 16, 17};
-    for (int i = 0; i < 500; ++i) {
+    for (int i = 0; i < 1000; ++i) {
         esmc_scheduler_t* s = nullptr;
         if (esmc_scheduler_create(&scfg, &s) != ESMC_OK) return -1;
         for (int c = 0; c < 4; ++c) esmc_scheduler_submit(s, uint64_t(c + 1), sys, 8, 4, int32_t(xorshift(rng) & 3));
@@ -215,7 +215,7 @@ inline int fuzz_kv_sched_1500(uint64_t& rng) {
         esmc_scheduler_destroy(s);
         if (m.completed_requests != 4u || m.active_pages != 0u) return -1;
     }
-    return 1500;
+    return 3000;
 }
 
 }

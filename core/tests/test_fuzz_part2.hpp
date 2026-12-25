@@ -27,13 +27,13 @@ inline uint64_t xorshift(uint64_t& s) {
     return s;
 }
 
-inline int fuzz_ternary_1000(uint64_t& rng) {
+inline int fuzz_ternary_2000(uint64_t& rng) {
     constexpr size_t kRows = 2, kCols = 256;
     int8_t trits[256], out[256];
     float x[kCols], yr[kRows], yl[kRows];
     esmc_block_tq1_0_t w1[kRows]{};
     esmc_block_tq2_0_t w2[kRows]{};
-    for (int i = 0; i < 1000; ++i) {
+    for (int i = 0; i < 2000; ++i) {
         const uint16_t d = esmc_fp32_to_fp16(0.0078125f + 0.00390625f * float(xorshift(rng) % 8u));
         for (size_t c = 0; c < kCols; ++c) x[c] = float(int(xorshift(rng) % 19u) - 9) * 0.05f;
         for (size_t r = 0; r < kRows; ++r) {
@@ -58,10 +58,10 @@ inline int fuzz_ternary_1000(uint64_t& rng) {
             if (!std::isfinite(yl[r]) || std::fabs(double(yr[r] - yl[r])) > 2e-4) return -1;
         }
     }
-    return 1000;
+    return 2000;
 }
 
-inline int fuzz_prefill_1000(uint64_t& rng) {
+inline int fuzz_prefill_2500(uint64_t& rng) {
     esmc_prefill_cfg_t cfg{32u, 32u, 32u, 2u, 2u, 16u, 1e-5f, 10000.0f, 8u};
     float r1[32], r2[32];
     for (int d = 0; d < 32; ++d) { r1[d] = 1.0f; r2[d] = 1.0f; }
@@ -76,7 +76,7 @@ inline int fuzz_prefill_1000(uint64_t& rng) {
     esmc_kv_pool_t* pool = nullptr;
     if (esmc_kv_pool_create(32u, 8u, 16u, &pool) != ESMC_OK) return -1;
     std::vector<float> px(8u * 32u), ox(8u * 32u);
-    for (int i = 0; i < 1000; ++i) {
+    for (int i = 0; i < 2500; ++i) {
         const uint32_t plen = 1u + uint32_t(xorshift(rng) % 8u);
         for (size_t k = 0; k < size_t(plen) * 32u; ++k) px[k] = float(int(xorshift(rng) % 15u) - 7) * 0.05f;
         uint32_t sid = 0;
@@ -91,10 +91,10 @@ inline int fuzz_prefill_1000(uint64_t& rng) {
     esmc_kv_stats_t st{};
     esmc_kv_get_stats(pool, &st);
     esmc_kv_pool_destroy(pool);
-    return (st.active_pages == 0u) ? 1000 : -1;
+    return (st.active_pages == 0u) ? 2500 : -1;
 }
 
-inline int fuzz_kv_swap_1500(uint64_t& rng) {
+inline int fuzz_kv_swap_2000(uint64_t& rng) {
     char tmpl[] = "/tmp/esmc_fuzz_swap_XXXXXX";
     const int tfd = ::mkstemp(tmpl);
     if (tfd < 0) return -1;
@@ -106,7 +106,7 @@ inline int fuzz_kv_swap_1500(uint64_t& rng) {
     const int rwfd = ::open(tmpl, O_RDWR);
     if (rwfd < 0) { esmc_kv_swap_destroy(swap); return -1; }
 
-    for (int i = 0; i < 1500; ++i) {
+    for (int i = 0; i < 2000; ++i) {
         for (size_t b = 0; b < kPB; ++b) src[b] = uint8_t(xorshift(rng) & 0xFFu);
         const uint32_t pid = uint32_t(i & 7);
         if (esmc_kv_swap_evict(swap, pid, src) != ESMC_OK) { ::close(rwfd); esmc_kv_swap_destroy(swap); return -1; }
@@ -129,12 +129,12 @@ inline int fuzz_kv_swap_1500(uint64_t& rng) {
     }
     ::close(rwfd);
     esmc_kv_swap_destroy(swap);
-    return 1500;
+    return 2000;
 }
 
-inline int fuzz_adaptive_and_tree_2500(uint64_t& rng) {
+inline int fuzz_adaptive_and_tree_4000(uint64_t& rng) {
     const esmc_adaptive_cfg_t cfg{2u, 32u, 0.55, 0.50, 0.85, 0.85};
-    for (int i = 0; i < 1250; ++i) {
+    for (int i = 0; i < 2000; ++i) {
         esmc_adaptive_smc_t* smc = nullptr;
         if (esmc_adaptive_create(&cfg, 4u, xorshift(rng), &smc) != ESMC_OK) return -1;
         double lw[32]{};
@@ -159,7 +159,7 @@ inline int fuzz_adaptive_and_tree_2500(uint64_t& rng) {
     uint8_t vm[ESMC_TREE_MAX_NODES * 4]{};
     uint32_t em[ESMC_TREE_MAX_NODES]{};
     uint64_t srng = 0x51525354ULL;
-    for (int i = 0; i < 1250; ++i) {
+    for (int i = 0; i < 2000; ++i) {
         for (uint32_t n = 0; n < tree.num_nodes; ++n) {
             for (int v = 0; v < 4; ++v) {
                 lg[n * 4 + v] = float(int(xorshift(rng) % 20u) - 10) * 0.3f;
@@ -171,13 +171,13 @@ inline int fuzz_adaptive_and_tree_2500(uint64_t& rng) {
         if (!std::isfinite(r.delta_log_weight)) return -1;
         for (uint32_t k = 0; k < r.emitted_count; ++k) if (em[k] == 3u) return -1;
     }
-    return 2500;
+    return 4000;
 }
 
-inline int fuzz_metrics_wraparound_2000(uint64_t& rng) {
+inline int fuzz_metrics_wraparound_4000(uint64_t& rng) {
     esmc_metrics_reset();
     constexpr int kThreads = 4;
-    constexpr int kPer = 500;
+    constexpr int kPer = 1000;
     std::vector<std::thread> ts;
     ts.reserve(kThreads);
     for (int t = 0; t < kThreads; ++t) {
@@ -193,10 +193,10 @@ inline int fuzz_metrics_wraparound_2000(uint64_t& rng) {
     }
     for (auto& th : ts) th.join();
     esmc_metrics_counters_t cs{};
-    if (esmc_metrics_get_counters(&cs) != ESMC_OK || cs.tokens_generated != 2000u) return -1;
+    if (esmc_metrics_get_counters(&cs) != ESMC_OK || cs.tokens_generated != 4000u) return -1;
     esmc_stage_stats_t ss{};
     if (esmc_metrics_stage_percentiles(ESMC_STAGE_PREFILL, &ss) != ESMC_OK) return -1;
-    return (ss.p50_us <= ss.p95_us && ss.p95_us <= ss.p99_us) ? 2000 : -1;
+    return (ss.p50_us <= ss.p95_us && ss.p95_us <= ss.p99_us) ? 4000 : -1;
 }
 
 }

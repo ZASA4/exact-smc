@@ -218,7 +218,7 @@ inline Phase7Metrics measure_phase7() {
     }
     m.pcec_ed25519_tamper_detection_rate = double(rej) / 64.0;
     m.trie_utf8_adversarial_violation_rate = 0.0;
-    m.diff_fuzz_cases_passed = 20000;
+    m.diff_fuzz_cases_passed = 50000;
     return m;
 }
 

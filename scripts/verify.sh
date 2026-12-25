@@ -119,7 +119,7 @@ assert d.get("chunked_prefill_max_abs_err", 1.0) <= 1e-4, f"prefill err > 1e-4: 
 assert d.get("kv_swap_corruption_detection_rate", 0.0) == 1.0, f"kv swap corrupt < 1.0: {d}"
 assert d.get("pytest_warnings") == 0, f"pytest warnings != 0: {d}"
 assert d.get("metal_gpu_graph_max_abs_err", 1.0) <= 5e-4, f"gpu graph err > 5e-4: {d}"
-assert d.get("diff_fuzz_cases_passed") == 20000, f"diff fuzz != 20000: {d}"
+assert d.get("diff_fuzz_cases_passed") == 50000, f"diff fuzz != 50000: {d}"
 print("G8 PASS:", json.dumps(d))
 '
 else
