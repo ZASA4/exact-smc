@@ -27,9 +27,12 @@ _GGML_TYPE_NAMES: dict[int, str] = {
     2: "Q4_0",
     6: "Q5_0",
     8: "Q8_0",
+    10: "Q2_K",
+    11: "Q3_K",
     12: "Q4_K",
     13: "Q5_K",
     14: "Q6_K",
+    23: "IQ4_XS",
     34: "TQ1_0",
     35: "TQ2_0",
 }
@@ -53,7 +56,7 @@ _GRAMMAR_SPECS: dict[str, tuple[str, list[str]]] = {
     ),
 }
 
-_SUPPORTED_ARCHS = {"llama", "qwen2", "gemma2", "deepseek2"}
+_SUPPORTED_ARCHS = {"llama", "qwen2", "gemma2", "deepseek2", "mixtral", "deepseek_moe"}
 
 
 def _grammar_for(name: str) -> tuple[str, list[str]]:

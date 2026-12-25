@@ -82,4 +82,4 @@ Responses include:
 Verifies a single PCEC receipt (HMAC-SHA256 and/or Ed25519 signature + canonical Merkle root). Returns `{"valid": true|false}`.
 
 ### `POST /v1/verify-batch`
-Batch-verifies `K` Ed25519 PCEC receipts via simultaneous 4-bit Straus multi-scalar multiplication (`esmc_ed25519_verify_batch`). Request: `{"items": [{"pcec_certificate": {...}, "ed25519_public_key": "<hex>", "ed25519_signature": "<hex>"}, ...]}`. Returns `{"valid": true|false, "count": K, "first_invalid_index": ...}`.
+Batch-verifies `K` Ed25519 PCEC receipts via simultaneous 4-bit Straus multi-scalar multiplication (`esmc_ed25519_verify_batch`). Request: `{"receipts": [{"pcec_certificate": {...}, "ed25519_public_key": "<hex>", "ed25519_signature": "<hex>"}, ...]}`. Returns `{"valid": true|false, "count": K, "first_invalid_index": ...}`.
