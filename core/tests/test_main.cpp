@@ -106,7 +106,7 @@ int main() {
     register_test("semantic/json_schema_interval_solver", test_constraints);
     register_test("core/decode_arena_bounds_and_align", test_arena);
     register_test("pcec/deterministic_forensic_replay", test_replay);
-    register_test("formal/diff_fuzz_20000_cases", test_diff_fuzz);
+    register_test("formal/diff_fuzz_50000_cases", test_diff_fuzz);
 
     int failed = 0;
     for (const auto& tc : registry()) {

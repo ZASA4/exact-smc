@@ -17,6 +17,8 @@ MetalRuntime& get_runtime() {
             NSError* err = nil;
             std::string combined = esmc_metal_shaders::kBasicMslSource;
             combined += "\n";
+            combined += esmc_metal_shaders::kBasicGemmMslSource;
+            combined += "\n";
             combined += esmc_metal_shaders::kKquantMslSource;
             combined += "\n";
             combined += esmc_metal_shaders::kFusedMslSource;

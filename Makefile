@@ -4,7 +4,7 @@ CXX      ?= c++
 BUILD    := build
 INCLUDES := -Icore/include
 
-BASE_FLAGS := -std=c++20 -Wall -Wextra -Werror -pthread $(INCLUDES)
+BASE_FLAGS := -std=c++20 -Wall -Wextra -Werror -Wshadow -Wformat=2 -Wnull-dereference -pthread $(INCLUDES)
 REL_FLAGS  := $(BASE_FLAGS) -O3
 ASAN_FLAGS := $(BASE_FLAGS) -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
 TSAN_FLAGS := $(BASE_FLAGS) -O1 -g -fsanitize=thread
@@ -136,7 +136,7 @@ $(BUILD):
 	@mkdir -p $(BUILD)
 
 ifneq ($(METAL_OBJ),)
-$(BUILD)/metal_ctx.o: core/metal/metal_ctx.mm core/metal/metal_internal.hpp core/metal/metal_shaders.h core/metal/metal_shaders_basic.h core/metal/metal_shaders_kquant.h core/metal/metal_shaders_fused.h | $(BUILD)
+$(BUILD)/metal_ctx.o: core/metal/metal_ctx.mm core/metal/metal_internal.hpp core/metal/metal_shaders.h core/metal/metal_shaders_basic.h core/metal/metal_shaders_basic_gemm.h core/metal/metal_shaders_kquant.h core/metal/metal_shaders_fused.h | $(BUILD)
 	$(CXX) -x objective-c++ $(REL_FLAGS) -fPIC -fobjc-arc -DESMC_ENABLE_METAL=1 -c $< -o $@
 
 $(BUILD)/metal_gemv.o: core/metal/metal_gemv.mm core/metal/metal_internal.hpp | $(BUILD)
@@ -154,10 +154,10 @@ $(BUILD)/metal_mma.o: core/metal/metal_mma.mm core/metal/metal_internal.hpp core
 $(BUILD)/metal_resident_decode.o: core/metal/metal_resident_decode.mm core/metal/metal_internal.hpp | $(BUILD)
 	$(CXX) -x objective-c++ $(REL_FLAGS) -fPIC -fobjc-arc -DESMC_ENABLE_METAL=1 -c $< -o $@
 
-$(BUILD)/metal_flash.o: core/metal/metal_flash.mm core/metal/metal_internal.hpp core/metal/metal_shaders_flash.h core/metal/metal_flash_mma_shaders.h core/kv/kv_internal.hpp | $(BUILD)
+$(BUILD)/metal_flash.o: core/metal/metal_flash.mm core/metal/metal_internal.hpp core/metal/metal_flash_psos.hpp core/metal/metal_shaders_flash.h core/metal/metal_flash_mma_shaders.h core/kv/kv_internal.hpp | $(BUILD)
 	$(CXX) -x objective-c++ $(REL_FLAGS) -Icore/kv -fPIC -fobjc-arc -DESMC_ENABLE_METAL=1 -c $< -o $@
 
-$(BUILD)/metal_gpu_graph.o: core/metal/metal_gpu_graph.mm core/metal/metal_internal.hpp core/metal/metal_gpu_graph_shaders.h | $(BUILD)
+$(BUILD)/metal_gpu_graph.o: core/metal/metal_gpu_graph.mm core/metal/metal_internal.hpp core/metal/metal_gpu_graph_psos.hpp core/metal/metal_gpu_graph_shaders.h | $(BUILD)
 	$(CXX) -x objective-c++ $(REL_FLAGS) -fPIC -fobjc-arc -DESMC_ENABLE_METAL=1 -c $< -o $@
 
 $(BUILD)/metal_smc_graph.o: core/metal/metal_smc_graph.mm core/metal/metal_internal.hpp core/metal/metal_smc_graph_shaders.h core/metal/metal_smc_graph_cpu.hpp | $(BUILD)

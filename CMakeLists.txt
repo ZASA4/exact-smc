@@ -9,7 +9,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 find_package(Threads REQUIRED)
 
-set(ESMC_BASE_FLAGS -Wall -Wextra -Werror)
+set(ESMC_BASE_FLAGS -Wall -Wextra -Werror -Wshadow -Wformat=2 -Wnull-dereference)
 set(ESMC_REL_FLAGS ${ESMC_BASE_FLAGS} -O3)
 
 set(ESMC_LIB_SRCS
@@ -83,7 +83,7 @@ if(APPLE)
     core/metal/metal_ternary.mm
   )
   set_source_files_properties(${ESMC_METAL_SRCS} PROPERTIES
-    COMPILE_OPTIONS "-fobjc-arc;-DESMC_ENABLE_METAL=1;-Wall;-Wextra;-Werror;-O3"
+    COMPILE_OPTIONS "-fobjc-arc;-DESMC_ENABLE_METAL=1;-Wall;-Wextra;-Werror;-Wshadow;-Wformat=2;-Wnull-dereference;-O3"
   )
   set_source_files_properties(core/metal/metal_flash.mm PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/core/kv"

@@ -1,8 +1,7 @@
 #include "exact_smc_flash.h"
 #include "kv_internal.hpp"
-#include "metal_flash_mma_shaders.h"
+#include "metal_flash_psos.hpp"
 #include "metal_internal.hpp"
-#include "metal_shaders_flash.h"
 
 #include <algorithm>
 #include <chrono>
@@ -10,48 +9,15 @@
 #include <mutex>
 #include <vector>
 
+using esmc_flash_metal_internal::FlashPsos;
+using esmc_flash_metal_internal::get_flash_psos;
+
 namespace {
 
 struct FlashParams {
     uint32_t n_particles, n_heads, n_kv_heads, head_dim, prefix_len, max_tail, n_splits;
     float inv_sqrt_d;
 };
-
-struct FlashPsos {
-    id<MTLComputePipelineState> part = nil;
-    id<MTLComputePipelineState> mma_part = nil;
-    id<MTLComputePipelineState> reduce = nil;
-};
-
-FlashPsos get_flash_psos() {
-    static FlashPsos psos;
-    static std::once_flag flag;
-    std::call_once(flag, []() {
-        auto& rt = esmc_metal_internal::get_runtime();
-        if (!rt.available) return;
-        @autoreleasepool {
-            NSError* err = nil;
-            NSString* src = [NSString stringWithUTF8String:esmc_metal_shaders::kFlashMslSource];
-            id<MTLLibrary> lib = [rt.device newLibraryWithSource:src options:nil error:&err];
-            if (lib && !err) {
-                id<MTLFunction> fp = [lib newFunctionWithName:@"flash_decode_splitk_part_kernel"];
-                id<MTLFunction> fr = [lib newFunctionWithName:@"flash_decode_splitk_reduce_kernel"];
-                if (fp && fr) {
-                    psos.part = [rt.device newComputePipelineStateWithFunction:fp error:&err];
-                    psos.reduce = [rt.device newComputePipelineStateWithFunction:fr error:&err];
-                }
-            }
-            NSError* err2 = nil;
-            NSString* msrc = [NSString stringWithUTF8String:esmc_metal_shaders::kFlashMmaMslSource];
-            id<MTLLibrary> mlib = [rt.device newLibraryWithSource:msrc options:nil error:&err2];
-            if (mlib && !err2) {
-                id<MTLFunction> fm = [mlib newFunctionWithName:@"flash_decode_mma_part_kernel"];
-                if (fm) psos.mma_part = [rt.device newComputePipelineStateWithFunction:fm error:&err2];
-            }
-        }
-    });
-    return psos;
-}
 
 esmc_status_t run_flash_metal_impl(
     const esmc_kv_pool_t* pool, const uint32_t* seq_ids, uint32_t n_particles,

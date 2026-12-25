@@ -1,5 +1,6 @@
 #include "exact_smc_scheduler.h"
 #include "scheduler_swap.hpp"
+#include "scheduler_types.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -8,43 +9,10 @@
 #include <unordered_map>
 #include <vector>
 
-namespace {
-
-enum class ReqState : uint8_t { WAITING = 0, RUNNING = 1, PREEMPTED = 2, COMPLETED = 3 };
-
-struct PhysPage {
-    uint32_t ref_count = 0;
-    uint64_t hash = 0;
-    bool in_prefix_map = false;
-};
-
-struct Request {
-    uint64_t id = 0;
-    std::vector<uint32_t> tokens;
-    size_t prompt_len = 0;
-    uint32_t decoded = 0;
-    uint32_t max_new = 0;
-    int32_t priority = 0;
-    uint32_t wait_steps = 0;
-    uint64_t submit_seq = 0;
-    ReqState state = ReqState::WAITING;
-    std::vector<uint32_t> page_ids;
-};
-
-uint64_t chain_page_hash(uint64_t prev, const uint32_t* toks, uint32_t n) {
-    uint64_t h = prev ^ 14695981039346656037ULL;
-    for (uint32_t i = 0; i < n; ++i) {
-        uint32_t x = toks[i];
-        for (int b = 0; b < 4; ++b) {
-            h ^= (x & 0xFFu);
-            h *= 1099511628211ULL;
-            x >>= 8;
-        }
-    }
-    return h;
-}
-
-}
+using esmc_sched_internal::PhysPage;
+using esmc_sched_internal::ReqState;
+using esmc_sched_internal::Request;
+using esmc_sched_internal::chain_page_hash;
 
 struct esmc_scheduler_t {
     mutable std::mutex mu;
