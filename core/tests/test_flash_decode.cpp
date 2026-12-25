@@ -13,6 +13,7 @@ namespace {
 
 int run_single_head(uint32_t n_particles, uint32_t prefix_len, uint32_t tail_len,
                     double* out_err, double* out_merr, double* out_red) {
+    if (n_particles == 0u || !out_err || !out_merr || !out_red) return 1;
     constexpr uint32_t kDim = 64;
     constexpr uint32_t kTpp = 16;
     esmc_kv_pool_t* pool = nullptr;

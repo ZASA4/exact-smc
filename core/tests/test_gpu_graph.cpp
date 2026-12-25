@@ -59,6 +59,7 @@ void ref_step(const esmc_gpu_graph_cfg_t& c, std::vector<RefLayer>& layers,
               const std::vector<float>& rms_f, const std::vector<uint8_t>& lm,
               const float* x, uint32_t pos, const uint64_t* mask_words,
               float* out_logits, double* out_lz) {
+    if (c.dim == 0u || c.kv_dim == 0u || c.head_dim == 0u || c.n_kv_heads == 0u) return;
     std::vector<float> h(x, x + c.dim), xn(c.dim), q(c.dim), k(c.kv_dim), v(c.kv_dim);
     std::vector<float> attn(c.dim), o(c.dim), h1(c.dim), gate(c.ffn_dim), up(c.ffn_dim), ffn(c.ffn_dim), dn(c.dim);
     const float isd = 1.0f / std::sqrt(float(c.head_dim));

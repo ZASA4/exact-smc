@@ -10,6 +10,7 @@ double compute_exact_z(
     uint32_t num_states, uint32_t start, const std::vector<uint32_t>& accepts,
     uint32_t vocab, const std::vector<float>& logits,
     const std::vector<uint32_t>& trans, uint32_t horizon) {
+    if (num_states == 0u || start >= num_states) return 0.0;
     std::vector<double> dp(num_states, 0.0), nxt(num_states, 0.0);
     dp[start] = 1.0;
     for (uint32_t t = 0; t < horizon; ++t) {

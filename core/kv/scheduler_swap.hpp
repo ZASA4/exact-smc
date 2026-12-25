@@ -21,6 +21,7 @@ struct SwapState {
 
 inline void fill_page_bytes(uint64_t req_id, size_t page_idx, const uint32_t* toks, size_t n,
                             size_t page_bytes, std::vector<uint8_t>& buf) {
+    if (page_bytes == 0u) { buf.clear(); return; }
     buf.assign(page_bytes, 0u);
     const size_t hdr = std::min(page_bytes, sizeof(uint64_t));
     std::memcpy(buf.data(), &req_id, hdr);
