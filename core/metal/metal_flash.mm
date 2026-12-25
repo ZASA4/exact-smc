@@ -112,7 +112,8 @@ esmc_status_t run_flash_metal_impl(
     }
 
     const size_t q_bytes = static_cast<size_t>(n_particles) * n_heads * head_dim * sizeof(float);
-    const size_t pk_bytes = std::max<size_t>(64u, static_cast<size_t>(prefix_len) * kv_dim * sizeof(float));
+    const size_t pk_elems = static_cast<size_t>(prefix_len) * kv_dim;
+    const size_t pk_bytes = std::max<size_t>(64u, pk_elems * (use_mma ? sizeof(__fp16) : sizeof(float)));
     const size_t tk_bytes = std::max<size_t>(64u, static_cast<size_t>(n_particles) * max_tail * kv_dim * sizeof(float));
     const size_t tl_bytes = std::max<size_t>(64u, static_cast<size_t>(n_particles) * sizeof(uint32_t));
     const size_t st_count = static_cast<size_t>(n_particles) * n_heads * n_splits;
@@ -136,18 +137,35 @@ esmc_status_t run_flash_metal_impl(
         }
         std::memcpy([bq contents], queries, q_bytes);
         std::memcpy([btl contents], tail_len.data(), static_cast<size_t>(n_particles) * sizeof(uint32_t));
-        auto* pk = static_cast<float*>([bpk contents]);
-        auto* pv = static_cast<float*>([bpv contents]);
         auto* tk = static_cast<float*>([btk contents]);
         auto* tv = static_cast<float*>([btv contents]);
         {
             std::lock_guard<std::mutex> lk(pool->mu);
-            for (size_t p = 0; p < common_pages; ++p) {
-                const uint32_t pid = pids[0][p];
-                for (uint32_t s = 0; s < tpp; ++s) {
-                    const size_t off = (p * tpp + s) * kv_dim;
-                    std::memcpy(pk + off, pool->key_slot(pid, s), kv_dim * sizeof(float));
-                    std::memcpy(pv + off, pool->val_slot(pid, s), kv_dim * sizeof(float));
+            if (use_mma) {
+                auto* pk_h = static_cast<__fp16*>([bpk contents]);
+                auto* pv_h = static_cast<__fp16*>([bpv contents]);
+                for (size_t p = 0; p < common_pages; ++p) {
+                    const uint32_t pid = pids[0][p];
+                    for (uint32_t s = 0; s < tpp; ++s) {
+                        const size_t off = (p * tpp + s) * kv_dim;
+                        const float* ks = pool->key_slot(pid, s);
+                        const float* vs = pool->val_slot(pid, s);
+                        for (uint32_t c = 0; c < kv_dim; ++c) {
+                            pk_h[off + c] = static_cast<__fp16>(ks[c]);
+                            pv_h[off + c] = static_cast<__fp16>(vs[c]);
+                        }
+                    }
+                }
+            } else {
+                auto* pk = static_cast<float*>([bpk contents]);
+                auto* pv = static_cast<float*>([bpv contents]);
+                for (size_t p = 0; p < common_pages; ++p) {
+                    const uint32_t pid = pids[0][p];
+                    for (uint32_t s = 0; s < tpp; ++s) {
+                        const size_t off = (p * tpp + s) * kv_dim;
+                        std::memcpy(pk + off, pool->key_slot(pid, s), kv_dim * sizeof(float));
+                        std::memcpy(pv + off, pool->val_slot(pid, s), kv_dim * sizeof(float));
+                    }
                 }
             }
             for (uint32_t i = 0; i < n_particles; ++i) {

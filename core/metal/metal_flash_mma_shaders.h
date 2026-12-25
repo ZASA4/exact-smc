@@ -19,9 +19,9 @@ struct FlashMmaParams {
     float inv_sqrt_d;
 };
 
-inline void load_kv_tile_f16(
-    device const float* prefix_k,
-    device const float* prefix_v,
+inline void load_kv_tile_h16(
+    device const half* prefix_k_h,
+    device const half* prefix_v_h,
     threadgroup half* dst_k,
     threadgroup half* dst_v,
     uint t0, uint tile_len, uint hd, uint kv_dim, uint kv_off, uint tid) {
@@ -34,8 +34,8 @@ inline void load_kv_tile_f16(
         const uint kc4 = i - kr * hd4;
         if (kr < tile_len) {
             const ulong src = ulong(t0 + kr) * ulong(kv_dim) + kv_off + (kc4 << 2);
-            dk4[i] = half4(*reinterpret_cast<const device float4*>(prefix_k + src));
-            dv4[i] = half4(*reinterpret_cast<const device float4*>(prefix_v + src));
+            dk4[i] = *reinterpret_cast<const device half4*>(prefix_k_h + src);
+            dv4[i] = *reinterpret_cast<const device half4*>(prefix_v_h + src);
         } else {
             dk4[i] = half4(0.0h);
             dv4[i] = half4(0.0h);
@@ -43,13 +43,12 @@ inline void load_kv_tile_f16(
     }
 }
 
-// Mixed-precision simdgroup_half8x8 FlashAttention-2 Split-K kernel with double-buffered FP16 SRAM
-// and FP32 online-softmax + output accumulators.
-// Total threadgroup SRAM: 8 KB K + 8 KB V + 0.5 KB P + 1 KB S + 8 KB O = 25.5 KB (< 32 KB).
+// Mixed-precision simdgroup_half8x8 FlashAttention-2 Split-K kernel consuming pre-staged FP16 K/V
+// with double-buffered SRAM and FP32 online-softmax + output accumulators.
 kernel void flash_decode_mma_part_kernel(
     device const float* queries [[buffer(0)]],
-    device const float* prefix_k [[buffer(1)]],
-    device const float* prefix_v [[buffer(2)]],
+    device const half* prefix_k_h [[buffer(1)]],
+    device const half* prefix_v_h [[buffer(2)]],
     device const float* tail_k [[buffer(3)]],
     device const float* tail_v [[buffer(4)]],
     device const uint* tail_len [[buffer(5)]],
@@ -113,7 +112,7 @@ kernel void flash_decode_mma_part_kernel(
 
     uint buf = 0u;
     if (t_start < t_end) {
-        load_kv_tile_f16(prefix_k, prefix_v, tg_k[0], tg_v[0],
+        load_kv_tile_h16(prefix_k_h, prefix_v_h, tg_k[0], tg_v[0],
                          t_start, min(16u, t_end - t_start), hd, kv_dim, kv_off, tid);
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
@@ -123,7 +122,7 @@ kernel void flash_decode_mma_part_kernel(
         const uint next_t0 = t0 + 16u;
         const uint next_buf = buf ^ 1u;
         if (next_t0 < t_end) {
-            load_kv_tile_f16(prefix_k, prefix_v, tg_k[next_buf], tg_v[next_buf],
+            load_kv_tile_h16(prefix_k_h, prefix_v_h, tg_k[next_buf], tg_v[next_buf],
                              next_t0, min(16u, t_end - next_t0), hd, kv_dim, kv_off, tid);
         }
 
@@ -184,7 +183,7 @@ kernel void flash_decode_mma_part_kernel(
             simdgroup_multiply_accumulate(o_mat, p1, v1, o_mat);
             simdgroup_store(o_mat, o_ptr, hd, ulong2(d * 8u, 0u), false);
         }
-        threadgroup_barrier(mem_flags::mem_threadgroup);
+        if (next_t0 < t_end) threadgroup_barrier(mem_flags::mem_threadgroup);
         buf = next_buf;
     }
 

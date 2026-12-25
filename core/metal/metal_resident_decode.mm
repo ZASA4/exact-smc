@@ -206,7 +206,7 @@ esmc_status_t run_layer(
             [enc setBuffer:l->b_wg offset:0 atIndex:0]; [enc setBuffer:l->b_wu offset:0 atIndex:1];
             [enc setBuffer:l->b_xn offset:0 atIndex:2]; [enc setBuffer:l->b_ffn offset:0 atIndex:3];
             [enc setBytes:&sp length:sizeof(sp) atIndex:4];
-            [enc dispatchThreadgroups:MTLSizeMake((l->ffn_dim + 1u) / 2u, 1, 1) threadsPerThreadgroup:MTLSizeMake(64, 1, 1)];
+            [enc dispatchThreadgroups:MTLSizeMake((l->ffn_dim + 3u) / 4u, 1, 1) threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
             [enc setComputePipelineState:rt.gemv_pso[0]];
             [enc setBuffer:l->b_wd offset:0 atIndex:0]; [enc setBuffer:l->b_ffn offset:0 atIndex:1];
             [enc setBuffer:l->b_down offset:0 atIndex:2]; [enc setBytes:&dp length:sizeof(dp) atIndex:3];

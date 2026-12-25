@@ -127,7 +127,7 @@ esmc_status_t dispatch_swiglu(
         std::memcpy([bx contents], x, x_bytes);
         esmc_metal_internal::GemvParams params{static_cast<uint32_t>(rows), static_cast<uint32_t>(blocks)};
         id<MTLComputePipelineState> pso = (q == ESMC_METAL_Q4_K) ? rt.fused_swiglu_q4k_pso : rt.fused_swiglu_q8_pso;
-        auto run_n = [&](uint32_t n) -> esmc_status_t {
+        auto run_n = [&](uint32_t n, double* out_secs) -> esmc_status_t {
             std::lock_guard<std::mutex> lk(rt.mu);
             id<MTLCommandBuffer> cmd = [rt.queue commandBuffer];
             id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
@@ -137,24 +137,31 @@ esmc_status_t dispatch_swiglu(
             [enc setBuffer:bx offset:0 atIndex:2];
             [enc setBuffer:by offset:0 atIndex:3];
             [enc setBytes:&params length:sizeof(params) atIndex:4];
-            const NSUInteger num_tgs = static_cast<NSUInteger>((rows + 1u) / 2u);
+            const NSUInteger num_tgs = static_cast<NSUInteger>((rows + 3u) / 4u);
             for (uint32_t i = 0; i < n; ++i) {
                 [enc dispatchThreadgroups:MTLSizeMake(num_tgs, 1, 1)
-                    threadsPerThreadgroup:MTLSizeMake(64, 1, 1)];
+                    threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
             }
             [enc endEncoding];
+            const auto t0 = std::chrono::steady_clock::now();
             [cmd commit];
             [cmd waitUntilCompleted];
-            return ([cmd status] == MTLCommandBufferStatusCompleted) ? ESMC_OK : ESMC_ERR_NUMERICAL;
+            const auto t1 = std::chrono::steady_clock::now();
+            if ([cmd status] != MTLCommandBufferStatusCompleted) return ESMC_ERR_NUMERICAL;
+            if (out_secs) {
+                const double gdt = [cmd GPUEndTime] - [cmd GPUStartTime];
+                *out_secs = (gdt > 0.0) ? gdt : std::chrono::duration<double>(t1 - t0).count();
+            }
+            return ESMC_OK;
         };
-        if (warmup_iters > 0 && run_n(warmup_iters) != ESMC_OK) return ESMC_ERR_NUMERICAL;
-        const auto t0 = std::chrono::steady_clock::now();
-        const esmc_status_t rc = run_n(bench_iters);
-        const auto t1 = std::chrono::steady_clock::now();
+        if (warmup_iters > 0 && run_n(std::max(warmup_iters, 16u), nullptr) != ESMC_OK) {
+            return ESMC_ERR_NUMERICAL;
+        }
+        double secs = 0.0;
+        const esmc_status_t rc = run_n(bench_iters, &secs);
         if (rc != ESMC_OK) return rc;
         std::memcpy(out_y, [by contents], y_bytes);
         if (out_gbs) {
-            const double secs = std::chrono::duration<double>(t1 - t0).count();
             *out_gbs = secs > 0.0 ? (2.0 * double(w_bytes) * bench_iters / secs / 1e9) : 0.0;
         }
         return ESMC_OK;

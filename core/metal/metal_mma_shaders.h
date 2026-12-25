@@ -41,6 +41,8 @@ inline void mma_run_qtile(
 
     const uint tx_k = tid >> 2;
     const uint tx_p0 = (tid & 3u) * 4u;
+    const uint k_stride = 36u;
+    const uint p_stride = 20u;
 
     const ulong row_stride =
         (mode == 0u) ? (ulong(blocks) * 34ul) :
@@ -50,22 +52,24 @@ inline void mma_run_qtile(
 
     for (uint kb = 0u; kb < cols; kb += 32u) {
         const uint k_base = kb + local_k0;
+        threadgroup float4* tw_dst = reinterpret_cast<threadgroup float4*>(tw + local_r * k_stride + local_k0);
         if (r_valid) {
             if (mode == 0u) {
                 const device uchar* blk = row_ptr + ulong(kb >> 5) * 34ul;
                 const float d = float(as_type<half>(*reinterpret_cast<const device ushort*>(blk)));
-                for (uint j = 0u; j < 4u; ++j) {
-                    tw[local_r * 32u + local_k0 + j] = d * float(char(blk[2u + local_k0 + j]));
-                }
+                const device char* qs = reinterpret_cast<const device char*>(blk + 2u + local_k0);
+                *tw_dst = float4(float(qs[0]), float(qs[1]), float(qs[2]), float(qs[3])) * d;
             } else if (mode == 1u) {
                 const device uchar* blk = row_ptr + ulong(kb >> 5) * 18ul;
                 const float d = float(as_type<half>(*reinterpret_cast<const device ushort*>(blk)));
-                for (uint j = 0u; j < 4u; ++j) {
-                    const uint ok = local_k0 + j;
-                    const uchar q = blk[2u + (ok & 15u)];
-                    const int v = (ok < 16u) ? int(q & 0x0Fu) : int(q >> 4);
-                    tw[local_r * 32u + ok] = d * float(v - 8);
-                }
+                const uint ok = local_k0;
+                const packed_uchar4 q4 = *reinterpret_cast<const device packed_uchar4*>(blk + 2u + (ok & 15u));
+                const uint sh = (ok < 16u) ? 0u : 4u;
+                *tw_dst = float4(
+                    float(int((q4.x >> sh) & 15u) - 8),
+                    float(int((q4.y >> sh) & 15u) - 8),
+                    float(int((q4.z >> sh) & 15u) - 8),
+                    float(int((q4.w >> sh) & 15u) - 8)) * d;
             } else if (mode == 2u) {
                 const uint in_b = k_base & 255u;
                 const uint chunk = in_b >> 6;
@@ -77,11 +81,13 @@ inline void mma_run_qtile(
                 mma_scale_min_k4(chunk * 2u + sub, blk + 4u, &sc, &m);
                 const float ds = float(ddm.x) * float(sc);
                 const float mm = -float(ddm.y) * float(m);
-                for (uint j = 0u; j < 4u; ++j) {
-                    const uchar q = blk[16u + chunk * 32u + l0 + j];
-                    const uchar nib = sub ? (q >> 4) : (q & 0x0Fu);
-                    tw[local_r * 32u + local_k0 + j] = fma(ds, float(nib), mm);
-                }
+                const uint q4 = *reinterpret_cast<const device uint*>(blk + 16u + chunk * 32u + l0);
+                const uint sh = sub ? 4u : 0u;
+                *tw_dst = fma(float4(
+                    float((q4 >> sh) & 15u),
+                    float((q4 >> (8u + sh)) & 15u),
+                    float((q4 >> (16u + sh)) & 15u),
+                    float((q4 >> (24u + sh)) & 15u)), ds, mm);
             } else {
                 const uint in_b = k_base & 255u;
                 const uint h = in_b >> 7;
@@ -92,32 +98,35 @@ inline void mma_run_qtile(
                 const device uchar* blk = row_ptr + ulong(k_base >> 8) * 210ul;
                 const float d = float(as_type<half>(*reinterpret_cast<const device ushort*>(blk + 208u)));
                 const float ds = d * float(char(blk[192u + h * 8u + qg * 2u + is]));
-                const uint ql_off = h * 64u + ((qg & 1u) * 32u) + l0;
-                const uint qh_off = 128u + h * 32u + l0;
-                for (uint j = 0u; j < 4u; ++j) {
-                    const uchar ql = blk[ql_off + j];
-                    const uchar qh = blk[qh_off + j];
-                    const uchar lo = (qg >= 2u) ? (ql >> 4) : (ql & 0x0Fu);
-                    const uchar hi = (qh >> (qg * 2u)) & 3u;
-                    tw[local_r * 32u + local_k0 + j] = ds * float(int(lo | (hi << 4)) - 32);
-                }
+                const packed_uchar4 ql4 = *reinterpret_cast<const device packed_uchar4*>(blk + h * 64u + ((qg & 1u) * 32u) + l0);
+                const packed_uchar4 qh4 = *reinterpret_cast<const device packed_uchar4*>(blk + 128u + h * 32u + l0);
+                const uint lsh = (qg >= 2u) ? 4u : 0u;
+                const uint hsh = qg * 2u;
+                *tw_dst = float4(
+                    float(int(((ql4.x >> lsh) & 15u) | (((qh4.x >> hsh) & 3u) << 4)) - 32),
+                    float(int(((ql4.y >> lsh) & 15u) | (((qh4.y >> hsh) & 3u) << 4)) - 32),
+                    float(int(((ql4.z >> lsh) & 15u) | (((qh4.z >> hsh) & 3u) << 4)) - 32),
+                    float(int(((ql4.w >> lsh) & 15u) | (((qh4.w >> hsh) & 3u) << 4)) - 32)) * ds;
             }
         } else {
-            for (uint j = 0u; j < 4u; ++j) tw[local_r * 32u + local_k0 + j] = 0.0f;
+            *tw_dst = float4(0.0f);
         }
 
         const uint abs_xk = kb + tx_k;
+        float4 xv = float4(0.0f);
+        #pragma unroll
         for (uint j = 0u; j < 4u; ++j) {
             const uint abs_p = p_base + tx_p0 + j;
-            tx[tx_k * 16u + tx_p0 + j] =
-                (abs_p < n_particles) ? x[ulong(abs_p) * ulong(cols) + abs_xk] : 0.0f;
+            if (abs_p < n_particles) xv[j] = x[ulong(abs_p) * ulong(cols) + abs_xk];
         }
+        *reinterpret_cast<threadgroup float4*>(tx + tx_k * p_stride + tx_p0) = xv;
         threadgroup_barrier(mem_flags::mem_threadgroup);
 
+        #pragma unroll
         for (uint kk = 0u; kk < 32u; kk += 8u) {
             simdgroup_float8x8 a, b;
-            simdgroup_load(a, tw + (sg_r * 8u) * 32u + kk, 32u);
-            simdgroup_load(b, tx + kk * 16u + (sg_c * 8u), 16u);
+            simdgroup_load(a, tw + (sg_r * 8u) * k_stride + kk, k_stride);
+            simdgroup_load(b, tx + kk * p_stride + (sg_c * 8u), p_stride);
             simdgroup_multiply_accumulate(acc, a, b, acc);
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -148,8 +157,8 @@ kernel void gemm_mma_q8_0(
     uint2 tg_id [[threadgroup_position_in_grid]],
     uint tid [[thread_index_in_threadgroup]],
     uint simd_id [[simdgroup_index_in_threadgroup]]) {
-    threadgroup float tw[16 * 32];
-    threadgroup float tx[32 * 16];
+    threadgroup float tw[16 * 36];
+    threadgroup float tx[32 * 20];
     threadgroup float tc[4 * 64];
     mma_run_qtile(x, p.rows, p.n_particles, p.cols, tg_id.x * 16u, tg_id.y * 16u,
                   tid, simd_id, tw, tx, tc, y, 0u, weights, p.blocks_per_row);
@@ -163,8 +172,8 @@ kernel void gemm_mma_q4_0(
     uint2 tg_id [[threadgroup_position_in_grid]],
     uint tid [[thread_index_in_threadgroup]],
     uint simd_id [[simdgroup_index_in_threadgroup]]) {
-    threadgroup float tw[16 * 32];
-    threadgroup float tx[32 * 16];
+    threadgroup float tw[16 * 36];
+    threadgroup float tx[32 * 20];
     threadgroup float tc[4 * 64];
     mma_run_qtile(x, p.rows, p.n_particles, p.cols, tg_id.x * 16u, tg_id.y * 16u,
                   tid, simd_id, tw, tx, tc, y, 1u, weights, p.blocks_per_row);
@@ -178,8 +187,8 @@ kernel void gemm_mma_q4_k(
     uint2 tg_id [[threadgroup_position_in_grid]],
     uint tid [[thread_index_in_threadgroup]],
     uint simd_id [[simdgroup_index_in_threadgroup]]) {
-    threadgroup float tw[16 * 32];
-    threadgroup float tx[32 * 16];
+    threadgroup float tw[16 * 36];
+    threadgroup float tx[32 * 20];
     threadgroup float tc[4 * 64];
     mma_run_qtile(x, p.rows, p.n_particles, p.cols, tg_id.x * 16u, tg_id.y * 16u,
                   tid, simd_id, tw, tx, tc, y, 2u, weights, p.blocks_per_row);
@@ -193,8 +202,8 @@ kernel void gemm_mma_q6_k(
     uint2 tg_id [[threadgroup_position_in_grid]],
     uint tid [[thread_index_in_threadgroup]],
     uint simd_id [[simdgroup_index_in_threadgroup]]) {
-    threadgroup float tw[16 * 32];
-    threadgroup float tx[32 * 16];
+    threadgroup float tw[16 * 36];
+    threadgroup float tx[32 * 20];
     threadgroup float tc[4 * 64];
     mma_run_qtile(x, p.rows, p.n_particles, p.cols, tg_id.x * 16u, tg_id.y * 16u,
                   tid, simd_id, tw, tx, tc, y, 3u, weights, p.blocks_per_row);

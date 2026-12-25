@@ -96,7 +96,7 @@ esmc_status_t dispatch_mma(
         const NSUInteger gx = static_cast<NSUInteger>((rows + 15u) / 16u);
         const NSUInteger gy = static_cast<NSUInteger>((n_particles + 15u) / 16u);
         id<MTLComputePipelineState> pso = mr.pso[static_cast<int>(q)];
-        auto run_n = [&](uint32_t n) -> esmc_status_t {
+        auto run_n = [&](uint32_t n, double* out_secs) -> esmc_status_t {
             std::lock_guard<std::mutex> lk(rt.mu);
             id<MTLCommandBuffer> cmd = [rt.queue commandBuffer];
             id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
@@ -110,18 +110,25 @@ esmc_status_t dispatch_mma(
                     threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
             }
             [enc endEncoding];
+            const auto t0 = std::chrono::steady_clock::now();
             [cmd commit];
             [cmd waitUntilCompleted];
-            return ([cmd status] == MTLCommandBufferStatusCompleted) ? ESMC_OK : ESMC_ERR_NUMERICAL;
+            const auto t1 = std::chrono::steady_clock::now();
+            if ([cmd status] != MTLCommandBufferStatusCompleted) return ESMC_ERR_NUMERICAL;
+            if (out_secs) {
+                const double gdt = [cmd GPUEndTime] - [cmd GPUStartTime];
+                *out_secs = (gdt > 0.0) ? gdt : std::chrono::duration<double>(t1 - t0).count();
+            }
+            return ESMC_OK;
         };
-        if (warmup_iters > 0 && run_n(warmup_iters) != ESMC_OK) return ESMC_ERR_NUMERICAL;
-        const auto t0 = std::chrono::steady_clock::now();
-        const esmc_status_t rc = run_n(bench_iters);
-        const auto t1 = std::chrono::steady_clock::now();
+        if (warmup_iters > 0 && run_n(std::max(warmup_iters, 16u), nullptr) != ESMC_OK) {
+            return ESMC_ERR_NUMERICAL;
+        }
+        double secs = 0.0;
+        const esmc_status_t rc = run_n(bench_iters, &secs);
         if (rc != ESMC_OK) return rc;
         std::memcpy(y, [by contents], y_bytes);
         if (out_eff_gbs) {
-            const double secs = std::chrono::duration<double>(t1 - t0).count();
             *out_eff_gbs = secs > 0.0 ? (double(w_bytes) * n_particles * bench_iters / secs / 1e9) : 0.0;
         }
         return ESMC_OK;

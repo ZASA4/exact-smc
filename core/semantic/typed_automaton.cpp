@@ -250,18 +250,32 @@ extern "C" esmc_status_t esmc_apply_bitmask_simd(
     }
 #if defined(__aarch64__)
     const float32x4_t v_neginf = vdupq_n_f32(-INFINITY);
+    static constexpr uint32_t kBits[4] = {1u, 2u, 4u, 8u};
+    const uint32x4_t v_bits = vld1q_u32(kBits);
     size_t i = 0;
-    for (; i + 4 <= vocab_size; i += 4) {
-        const uint32_t nibble = static_cast<uint32_t>((mask_bits[i >> 6] >> (i & 63u)) & 0xFu);
-        const uint32_t sel_arr[4] = {
-            (nibble & 1u) ? 0xFFFFFFFFu : 0u,
-            (nibble & 2u) ? 0xFFFFFFFFu : 0u,
-            (nibble & 4u) ? 0xFFFFFFFFu : 0u,
-            (nibble & 8u) ? 0xFFFFFFFFu : 0u,
-        };
-        const uint32x4_t sel = vld1q_u32(sel_arr);
-        const float32x4_t lv = vld1q_f32(logits + i);
-        vst1q_f32(logits + i, vbslq_f32(sel, lv, v_neginf));
+    for (; i + 16u <= vocab_size; i += 16u) {
+        const uint32_t m16 = static_cast<uint32_t>((mask_bits[i >> 6] >> (i & 63u)) & 0xFFFFu);
+        if (m16 == 0xFFFFu) continue;
+        if (m16 == 0u) {
+            vst1q_f32(logits + i, v_neginf);
+            vst1q_f32(logits + i + 4u, v_neginf);
+            vst1q_f32(logits + i + 8u, v_neginf);
+            vst1q_f32(logits + i + 12u, v_neginf);
+            continue;
+        }
+        const uint32x4_t s0 = vtstq_u32(vdupq_n_u32(m16 & 0xFu), v_bits);
+        const uint32x4_t s1 = vtstq_u32(vdupq_n_u32((m16 >> 4) & 0xFu), v_bits);
+        const uint32x4_t s2 = vtstq_u32(vdupq_n_u32((m16 >> 8) & 0xFu), v_bits);
+        const uint32x4_t s3 = vtstq_u32(vdupq_n_u32((m16 >> 12) & 0xFu), v_bits);
+        vst1q_f32(logits + i, vbslq_f32(s0, vld1q_f32(logits + i), v_neginf));
+        vst1q_f32(logits + i + 4u, vbslq_f32(s1, vld1q_f32(logits + i + 4u), v_neginf));
+        vst1q_f32(logits + i + 8u, vbslq_f32(s2, vld1q_f32(logits + i + 8u), v_neginf));
+        vst1q_f32(logits + i + 12u, vbslq_f32(s3, vld1q_f32(logits + i + 12u), v_neginf));
+    }
+    for (; i + 4u <= vocab_size; i += 4u) {
+        const uint32_t nib = static_cast<uint32_t>((mask_bits[i >> 6] >> (i & 63u)) & 0xFu);
+        const uint32x4_t sel = vtstq_u32(vdupq_n_u32(nib), v_bits);
+        vst1q_f32(logits + i, vbslq_f32(sel, vld1q_f32(logits + i), v_neginf));
     }
     for (; i < vocab_size; ++i) {
         if (((mask_bits[i >> 6] >> (i & 63u)) & uint64_t{1}) == 0) {
