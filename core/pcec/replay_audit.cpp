@@ -28,14 +28,23 @@ void hash_u32_vec(const uint32_t* vals, size_t n, uint8_t out[32]) {
 void compute_smc_cfg_hash(
     uint64_t seed, uint32_t vocab_size, uint32_t n_particles,
     uint32_t max_new, const uint32_t* prompt, size_t plen, uint8_t out[32]) {
-    std::vector<uint8_t> buf(20u + plen * 4u);
-    std::memcpy(buf.data() + 0u, &seed, 8);
-    std::memcpy(buf.data() + 8u, &vocab_size, 4);
-    std::memcpy(buf.data() + 12u, &n_particles, 4);
-    std::memcpy(buf.data() + 16u, &max_new, 4);
+    uint8_t hdr[20];
+    std::memcpy(hdr + 0u, &seed, 8);
+    std::memcpy(hdr + 8u, &vocab_size, 4);
+    std::memcpy(hdr + 12u, &n_particles, 4);
+    std::memcpy(hdr + 16u, &max_new, 4);
+    if (plen == 0 || !prompt) {
+        esmc_sha256(hdr, sizeof(hdr), out);
+        return;
+    }
+    std::vector<uint8_t> buf;
+    buf.reserve(sizeof(hdr) + plen * 4u);
+    buf.insert(buf.end(), hdr, hdr + sizeof(hdr));
     for (size_t i = 0; i < plen; ++i) {
+        uint8_t tmp[4];
         const uint32_t v = prompt[i];
-        std::memcpy(buf.data() + 20u + i * 4u, &v, 4);
+        std::memcpy(tmp, &v, 4);
+        buf.insert(buf.end(), tmp, tmp + 4);
     }
     esmc_sha256(buf.data(), buf.size(), out);
 }
