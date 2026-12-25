@@ -39,6 +39,8 @@ JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null |
 
 echo "=== G3: Release build (-j${JOBS}) ==="
 make clean && make -j"$JOBS" release
+./build/test_c11_abi
+./build/exact-smc --self-test
 echo "G3 PASS"
 
 echo "=== G4/G5: Parallel ASan+UBSan and TSan build & run ==="

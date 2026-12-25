@@ -130,7 +130,7 @@ BENCH_SRCS := \
 
 all: release
 
-release: $(LIB_TARGET) $(BUILD)/test_suite $(BUILD)/test_zero_malloc $(if $(BENCH_SRCS),$(BUILD)/bench_runner)
+release: $(LIB_TARGET) $(BUILD)/test_suite $(BUILD)/test_zero_malloc $(BUILD)/test_c11_abi $(BUILD)/exact-smc $(if $(BENCH_SRCS),$(BUILD)/bench_runner)
 
 $(BUILD):
 	@mkdir -p $(BUILD)
@@ -175,6 +175,12 @@ $(BUILD)/test_suite: $(TEST_SRCS) $(LIB_TARGET) | $(BUILD)
 
 $(BUILD)/test_zero_malloc: core/tests/test_zero_malloc.cpp $(LIB_TARGET) | $(BUILD)
 	$(CXX) $(REL_FLAGS) -o $@ core/tests/test_zero_malloc.cpp -L$(BUILD) -lexact_smc $(RPATH_FLAG)
+
+$(BUILD)/test_c11_abi: core/tests/test_c11_abi.c $(LIB_TARGET) | $(BUILD)
+	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -Icore/include -o $@ core/tests/test_c11_abi.c -L$(BUILD) -lexact_smc $(RPATH_FLAG)
+
+$(BUILD)/exact-smc: core/cli/exact_smc_main.cpp $(LIB_TARGET) | $(BUILD)
+	$(CXX) $(REL_FLAGS) -o $@ core/cli/exact_smc_main.cpp -L$(BUILD) -lexact_smc $(RPATH_FLAG)
 
 ifneq ($(BENCH_SRCS),)
 $(BUILD)/bench_runner: $(BENCH_SRCS) $(LIB_TARGET) | $(BUILD)
