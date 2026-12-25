@@ -93,7 +93,7 @@ extern "C" esmc_status_t esmc_metal_bench_ternary(
             }
             return ESMC_OK;
         };
-        if (warmup_iters > 0 && run(warmup_iters, nullptr) != ESMC_OK) return ESMC_ERR_NUMERICAL;
+        if (warmup_iters > 0 && run(std::max(warmup_iters, 16u), nullptr) != ESMC_OK) return ESMC_ERR_NUMERICAL;
         double dt = 0.0;
         if (run(bench_iters, &dt) != ESMC_OK) return ESMC_ERR_NUMERICAL;
         std::memcpy(y, [by contents], y_bytes);
