@@ -30,6 +30,8 @@ extern "C" const char* esmc_arch_name(esmc_model_arch_t arch) {
         case ESMC_ARCH_QWEN2: return "qwen2";
         case ESMC_ARCH_GEMMA2: return "gemma2";
         case ESMC_ARCH_DEEPSEEK2: return "deepseek2";
+        case ESMC_ARCH_MIXTRAL: return "mixtral";
+        case ESMC_ARCH_DEEPSEEK_MOE: return "deepseek_moe";
         default: return "unknown";
     }
 }
@@ -54,6 +56,10 @@ extern "C" esmc_status_t esmc_arch_detect_from_gguf(
         c.final_logit_softcap = 30.0f;
     } else if (prefix == "deepseek2") {
         c.arch = ESMC_ARCH_DEEPSEEK2;
+    } else if (prefix == "mixtral") {
+        c.arch = ESMC_ARCH_MIXTRAL;
+    } else if (prefix == "deepseek_moe") {
+        c.arch = ESMC_ARCH_DEEPSEEK_MOE;
     } else {
         c.arch = ESMC_ARCH_LLAMA;
         prefix = "llama";
@@ -67,6 +73,9 @@ extern "C" esmc_status_t esmc_arch_detect_from_gguf(
     c.head_dim = (c.n_heads > 0u) ? (c.dim / c.n_heads) : 0u;
     read_u32_or(gguf, k("attention.key_length").c_str(), c.head_dim, &c.head_dim);
     read_u32_or(gguf, k("attention.kv_lora_rank").c_str(), 0u, &c.kv_lora_rank);
+    read_u32_or(gguf, k("attention.sliding_window").c_str(), 0u, &c.sliding_window_size);
+    read_u32_or(gguf, k("expert_count").c_str(), 0u, &c.num_experts);
+    read_u32_or(gguf, k("expert_used_count").c_str(), 0u, &c.num_experts_used);
     c.rms_eps = read_f32_or(gguf, k("attention.layer_norm_rms_epsilon").c_str(), 1e-5f);
     c.rope_theta = read_f32_or(gguf, k("rope.freq_base").c_str(),
                               c.arch == ESMC_ARCH_QWEN2 ? 1000000.0f : 500000.0f);

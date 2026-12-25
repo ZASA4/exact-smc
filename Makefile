@@ -66,6 +66,7 @@ LIB_SRCS := \
   core/model/gguf_transformer.cpp \
   core/model/batched_decode.cpp \
   core/model/multi_arch_loader.cpp \
+  core/model/moe_router.cpp \
   core/model/chunked_prefill.cpp \
   core/memory/lyapunov_fast_state.cpp \
   core/pcec/sha256_merkle.cpp \
@@ -109,6 +110,7 @@ TEST_SRCS := \
   core/tests/test_metrics.cpp \
   core/tests/test_iq_quants.cpp \
   core/tests/test_gguf_ext.cpp \
+  core/tests/test_moe.cpp \
   core/tests/test_diff_fuzz.cpp
 
 BENCH_SRCS := \

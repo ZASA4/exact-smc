@@ -37,6 +37,7 @@ int test_kv_swap();
 int test_metrics();
 int test_iq_quants();
 int test_gguf_ext();
+int test_moe();
 int test_diff_fuzz();
 
 struct TestCase {
@@ -96,6 +97,7 @@ int main() {
     register_test("obs/lockfree_metrics_ring", test_metrics);
     register_test("gguf/iq_quants_q2k_q3k_iq4xs", test_iq_quants);
     register_test("gguf/sharded_rope_byte_bpe", test_gguf_ext);
+    register_test("model/moe_topk_and_sliding_window", test_moe);
     register_test("formal/diff_fuzz_20000_cases", test_diff_fuzz);
 
     int failed = 0;

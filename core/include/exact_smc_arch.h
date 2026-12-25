@@ -15,7 +15,9 @@ typedef enum esmc_model_arch_t {
     ESMC_ARCH_LLAMA = 0,
     ESMC_ARCH_QWEN2 = 1,
     ESMC_ARCH_GEMMA2 = 2,
-    ESMC_ARCH_DEEPSEEK2 = 3
+    ESMC_ARCH_DEEPSEEK2 = 3,
+    ESMC_ARCH_MIXTRAL = 4,
+    ESMC_ARCH_DEEPSEEK_MOE = 5
 } esmc_model_arch_t;
 
 typedef struct esmc_arch_config_t {
@@ -26,6 +28,9 @@ typedef struct esmc_arch_config_t {
     uint32_t head_dim;
     uint32_t ffn_dim;
     uint32_t kv_lora_rank;
+    uint32_t sliding_window_size;
+    uint32_t num_experts;
+    uint32_t num_experts_used;
     float rms_eps;
     float rope_theta;
     float attn_logit_softcap;
