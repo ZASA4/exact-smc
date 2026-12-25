@@ -52,6 +52,7 @@ LIB_SRCS := \
   core/semantic/ebnf_compiler.cpp \
   core/semantic/grammar_runtime.cpp \
   core/semantic/token_trie_mask.cpp \
+  core/semantic/schema_interval_solver.cpp \
   core/gguf/gguf_parser.cpp \
   core/gguf/gguf_mmap.cpp \
   core/gguf/quant_gemv.cpp \
@@ -113,6 +114,7 @@ TEST_SRCS := \
   core/tests/test_gguf_ext.cpp \
   core/tests/test_moe.cpp \
   core/tests/test_formal_smc.cpp \
+  core/tests/test_constraints.cpp \
   core/tests/test_diff_fuzz.cpp
 
 BENCH_SRCS := \
