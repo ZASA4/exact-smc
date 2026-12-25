@@ -58,6 +58,7 @@ LIB_SRCS := \
   core/gguf/quant_gemm_mt.cpp \
   core/gguf/kquant_gemv.cpp \
   core/gguf/extra_quant_gemv.cpp \
+  core/gguf/iq_quant_gemv.cpp \
   core/gguf/ternary_lut_gemv.cpp \
   core/gguf/gguf_tokenizer.cpp \
   core/model/transformer_ops.cpp \
@@ -105,6 +106,7 @@ TEST_SRCS := \
   core/tests/test_adaptive_smc.cpp \
   core/tests/test_kv_swap.cpp \
   core/tests/test_metrics.cpp \
+  core/tests/test_iq_quants.cpp \
   core/tests/test_diff_fuzz.cpp
 
 BENCH_SRCS := \

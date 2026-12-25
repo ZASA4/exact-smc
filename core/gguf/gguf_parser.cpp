@@ -74,6 +74,18 @@ bool tensor_byte_size(esmc_ggml_type_t type, uint64_t elems, uint64_t* out_bytes
             }
             *out_bytes = (elems / 32u) * 34u;
             return true;
+        case ESMC_GGML_Q2_K:
+            if (elems % 256u != 0 || (elems / 256u) > std::numeric_limits<uint64_t>::max() / 84u) {
+                return false;
+            }
+            *out_bytes = (elems / 256u) * 84u;
+            return true;
+        case ESMC_GGML_Q3_K:
+            if (elems % 256u != 0 || (elems / 256u) > std::numeric_limits<uint64_t>::max() / 110u) {
+                return false;
+            }
+            *out_bytes = (elems / 256u) * 110u;
+            return true;
         case ESMC_GGML_Q4_K:
             if (elems % 256u != 0 || (elems / 256u) > std::numeric_limits<uint64_t>::max() / 144u) {
                 return false;
@@ -91,6 +103,24 @@ bool tensor_byte_size(esmc_ggml_type_t type, uint64_t elems, uint64_t* out_bytes
                 return false;
             }
             *out_bytes = (elems / 256u) * 210u;
+            return true;
+        case ESMC_GGML_IQ4_XS:
+            if (elems % 256u != 0 || (elems / 256u) > std::numeric_limits<uint64_t>::max() / 136u) {
+                return false;
+            }
+            *out_bytes = (elems / 256u) * 136u;
+            return true;
+        case ESMC_GGML_TQ1_0:
+            if (elems % 256u != 0 || (elems / 256u) > std::numeric_limits<uint64_t>::max() / 54u) {
+                return false;
+            }
+            *out_bytes = (elems / 256u) * 54u;
+            return true;
+        case ESMC_GGML_TQ2_0:
+            if (elems % 256u != 0 || (elems / 256u) > std::numeric_limits<uint64_t>::max() / 66u) {
+                return false;
+            }
+            *out_bytes = (elems / 256u) * 66u;
             return true;
     }
     return false;
@@ -191,8 +221,12 @@ esmc_status_t esmc_gguf_parse_internal(esmc_gguf_t* g) {
         }
         if (!cur.read_le(&type_raw) || !cur.read_le(&info.offset)) return ESMC_ERR_INVALID_ARG;
         if (type_raw != ESMC_GGML_F32 && type_raw != ESMC_GGML_F16 &&
-            type_raw != ESMC_GGML_Q4_0 && type_raw != ESMC_GGML_Q8_0 &&
-            type_raw != ESMC_GGML_Q4_K && type_raw != ESMC_GGML_Q6_K) {
+            type_raw != ESMC_GGML_Q4_0 && type_raw != ESMC_GGML_Q5_0 &&
+            type_raw != ESMC_GGML_Q8_0 && type_raw != ESMC_GGML_Q2_K &&
+            type_raw != ESMC_GGML_Q3_K && type_raw != ESMC_GGML_Q4_K &&
+            type_raw != ESMC_GGML_Q5_K && type_raw != ESMC_GGML_Q6_K &&
+            type_raw != ESMC_GGML_IQ4_XS && type_raw != ESMC_GGML_TQ1_0 &&
+            type_raw != ESMC_GGML_TQ2_0) {
             return ESMC_ERR_INVALID_ARG;
         }
         info.type = static_cast<esmc_ggml_type_t>(type_raw);

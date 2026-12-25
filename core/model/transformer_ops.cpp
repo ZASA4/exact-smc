@@ -1,5 +1,8 @@
+#include "exact_smc_extra_quants.h"
 #include "exact_smc_gemm.h"
+#include "exact_smc_iq_quants.h"
 #include "exact_smc_kquants.h"
+#include "exact_smc_ternary.h"
 #include "exact_smc_transformer.h"
 
 #include <cmath>
@@ -76,14 +79,30 @@ esmc_status_t esmc_matvec_dispatch(
     switch (t.type) {
         case ESMC_GGML_F32:
             return esmc_gemv_f32_simd(static_cast<const float*>(t.data), x, y, rows, cols);
-        case ESMC_GGML_Q8_0:
-            return esmc_gemv_q8_0_simd(t.data, x, y, rows, cols);
+        case ESMC_GGML_F16:
+            return esmc_gemv_f16_mt(static_cast<const uint16_t*>(t.data), x, y, rows, cols);
         case ESMC_GGML_Q4_0:
             return esmc_gemv_q4_0_simd(t.data, x, y, rows, cols);
+        case ESMC_GGML_Q5_0:
+            return esmc_gemv_q5_0_mt(t.data, x, y, rows, cols);
+        case ESMC_GGML_Q8_0:
+            return esmc_gemv_q8_0_simd(t.data, x, y, rows, cols);
+        case ESMC_GGML_Q2_K:
+            return esmc_gemv_q2_k_mt(t.data, x, y, rows, cols);
+        case ESMC_GGML_Q3_K:
+            return esmc_gemv_q3_k_mt(t.data, x, y, rows, cols);
         case ESMC_GGML_Q4_K:
             return esmc_gemv_q4_k_mt(t.data, x, y, rows, cols);
+        case ESMC_GGML_Q5_K:
+            return esmc_gemv_q5_k_mt(t.data, x, y, rows, cols);
         case ESMC_GGML_Q6_K:
             return esmc_gemv_q6_k_mt(t.data, x, y, rows, cols);
+        case ESMC_GGML_IQ4_XS:
+            return esmc_gemv_iq4_xs_mt(t.data, x, y, rows, cols);
+        case ESMC_GGML_TQ1_0:
+            return esmc_gemv_tq1_0_lut_mt(static_cast<const esmc_block_tq1_0_t*>(t.data), x, y, rows, cols);
+        case ESMC_GGML_TQ2_0:
+            return esmc_gemv_tq2_0_lut_mt(static_cast<const esmc_block_tq2_0_t*>(t.data), x, y, rows, cols);
         default:
             return ESMC_ERR_INVALID_ARG;
     }
@@ -95,14 +114,26 @@ esmc_status_t esmc_gemm_dispatch(
     switch (t.type) {
         case ESMC_GGML_F32:
             return esmc_gemm_f32(static_cast<const float*>(t.data), x, y, n_particles, rows, cols);
-        case ESMC_GGML_Q8_0:
-            return esmc_gemm_q8_0(t.data, x, y, n_particles, rows, cols);
+        case ESMC_GGML_F16:
+            return esmc_gemm_f16(static_cast<const uint16_t*>(t.data), x, y, n_particles, rows, cols);
         case ESMC_GGML_Q4_0:
             return esmc_gemm_q4_0(t.data, x, y, n_particles, rows, cols);
+        case ESMC_GGML_Q5_0:
+            return esmc_gemm_q5_0(t.data, x, y, n_particles, rows, cols);
+        case ESMC_GGML_Q8_0:
+            return esmc_gemm_q8_0(t.data, x, y, n_particles, rows, cols);
+        case ESMC_GGML_Q2_K:
+            return esmc_gemm_q2_k(t.data, x, y, n_particles, rows, cols);
+        case ESMC_GGML_Q3_K:
+            return esmc_gemm_q3_k(t.data, x, y, n_particles, rows, cols);
         case ESMC_GGML_Q4_K:
             return esmc_gemm_q4_k(t.data, x, y, n_particles, rows, cols);
+        case ESMC_GGML_Q5_K:
+            return esmc_gemm_q5_k(t.data, x, y, n_particles, rows, cols);
         case ESMC_GGML_Q6_K:
             return esmc_gemm_q6_k(t.data, x, y, n_particles, rows, cols);
+        case ESMC_GGML_IQ4_XS:
+            return esmc_gemm_iq4_xs(t.data, x, y, n_particles, rows, cols);
         default:
             return ESMC_ERR_INVALID_ARG;
     }

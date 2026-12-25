@@ -19,9 +19,14 @@ typedef enum esmc_ggml_type_t {
     ESMC_GGML_Q4_0 = 2,
     ESMC_GGML_Q5_0 = 6,
     ESMC_GGML_Q8_0 = 8,
+    ESMC_GGML_Q2_K = 10,
+    ESMC_GGML_Q3_K = 11,
     ESMC_GGML_Q4_K = 12,
     ESMC_GGML_Q5_K = 13,
-    ESMC_GGML_Q6_K = 14
+    ESMC_GGML_Q6_K = 14,
+    ESMC_GGML_IQ4_XS = 23,
+    ESMC_GGML_TQ1_0 = 34,
+    ESMC_GGML_TQ2_0 = 35
 } esmc_ggml_type_t;
 
 typedef struct esmc_gguf_tensor_info_t {
