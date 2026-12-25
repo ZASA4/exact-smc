@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <limits>
 #include <mutex>
 #include <string>
 #include <unistd.h>
@@ -75,9 +76,15 @@ extern "C" esmc_status_t esmc_kv_swap_create(
 #ifdef __APPLE__
     if (::fcntl(fd, F_NOCACHE, 1) == 0) nocache = true;
 #endif
+    if (page_bytes > static_cast<size_t>(std::numeric_limits<off_t>::max()) / max_pages) {
+        ::close(fd);
+        ::unlink(file_path);
+        return ESMC_ERR_INVALID_ARG;
+    }
     const off_t total_size = off_t(page_bytes) * off_t(max_pages);
     if (::ftruncate(fd, total_size) != 0) {
         ::close(fd);
+        ::unlink(file_path);
         return ESMC_ERR_OUT_OF_MEMORY;
     }
     auto* swap = new esmc_kv_swap_t();

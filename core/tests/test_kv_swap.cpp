@@ -1,6 +1,7 @@
 #include "exact_smc_kv_swap.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
 #include <unistd.h>

@@ -35,16 +35,38 @@ if grep -rnE "$PATTERN" core runtime 2>/dev/null; then
 fi
 echo "G2 PASS"
 
-echo "=== G3: Release build ==="
-make clean && make release
+JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+
+echo "=== G3: Release build (-j${JOBS}) ==="
+make clean && make -j"$JOBS" release
 echo "G3 PASS"
 
-echo "=== G4: ASan + UBSan ==="
-make san_mem && ./build/test_suite_asan
+echo "=== G4/G5: Parallel ASan+UBSan and TSan build & run ==="
+make -j"$JOBS" san_mem san_thread
+ASAN_LOG="$(mktemp)"
+TSAN_LOG="$(mktemp)"
+trap 'rm -f "$ASAN_LOG" "$TSAN_LOG"' EXIT
+./build/test_suite_asan >"$ASAN_LOG" 2>&1 &
+PID_ASAN=$!
+./build/test_suite_tsan >"$TSAN_LOG" 2>&1 &
+PID_TSAN=$!
+RC_ASAN=0
+RC_TSAN=0
+wait "$PID_ASAN" || RC_ASAN=$?
+wait "$PID_TSAN" || RC_TSAN=$?
+echo "--- ASan + UBSan output ---"
+cat "$ASAN_LOG"
+echo "--- TSan output ---"
+cat "$TSAN_LOG"
+if (( RC_ASAN != 0 )); then
+  echo "G4 FAIL: ASan+UBSan exited with $RC_ASAN"
+  exit "$RC_ASAN"
+fi
 echo "G4 PASS"
-
-echo "=== G5: TSan ==="
-make san_thread && ./build/test_suite_tsan
+if (( RC_TSAN != 0 )); then
+  echo "G5 FAIL: TSan exited with $RC_TSAN"
+  exit "$RC_TSAN"
+fi
 echo "G5 PASS"
 
 echo "=== G6: Release test suite ==="
