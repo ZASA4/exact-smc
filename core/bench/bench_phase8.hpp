@@ -119,7 +119,8 @@ inline Phase8Metrics measure_phase8() {
                 if (rfd >= 0) {
                     uint8_t bv = 0;
                     if (::pread(rfd, &bv, 1, off_t(off + i)) == 1) {
-                        bv ^= 1u; (void)::pwrite(rfd, &bv, 1, off_t(off + i));
+                        bv ^= 1u;
+                        if (::pwrite(rfd, &bv, 1, off_t(off + i)) != 1) { ::close(rfd); break; }
                     }
                     ::close(rfd);
                 }

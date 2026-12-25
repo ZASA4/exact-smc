@@ -36,6 +36,7 @@ int test_adaptive_smc();
 int test_kv_swap();
 int test_metrics();
 int test_iq_quants();
+int test_gguf_ext();
 int test_diff_fuzz();
 
 struct TestCase {
@@ -94,6 +95,7 @@ int main() {
     register_test("kv/nvme_sha256_swap_tier", test_kv_swap);
     register_test("obs/lockfree_metrics_ring", test_metrics);
     register_test("gguf/iq_quants_q2k_q3k_iq4xs", test_iq_quants);
+    register_test("gguf/sharded_rope_byte_bpe", test_gguf_ext);
     register_test("formal/diff_fuzz_20000_cases", test_diff_fuzz);
 
     int failed = 0;
