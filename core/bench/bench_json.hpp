@@ -6,6 +6,7 @@
 #include "bench_phase6.hpp"
 #include "bench_phase7.hpp"
 #include "bench_phase8.hpp"
+#include "bench_phase9.hpp"
 #include "exact_smc_abi.h"
 #include "exact_smc_roofline.h"
 
@@ -23,6 +24,7 @@ inline bool write_bench_json(
     const Phase6Metrics& p6,
     const Phase7Metrics& p7,
     const Phase8Metrics& p8,
+    const Phase9Metrics& p9,
     double sem_fork_ns,
     double sem_mask_us,
     double sem_viol,
@@ -47,6 +49,7 @@ inline bool write_bench_json(
         << "  \"tvd_exact_smc_n1024\": " << p5.tvd_exact_smc_n1024 << ",\n"
         << "  \"tvd_adaptive_smc\": " << p8.tvd_adaptive_smc << ",\n"
         << "  \"adaptive_smc_compute_savings_pct\": " << p8.adaptive_smc_compute_savings_pct << ",\n"
+        << "  \"del_moral_z_rel_err\": " << p9.del_moral_z_rel_err << ",\n"
         << "  \"tvd_speculative_smc_n256\": " << p6.tvd_speculative_smc_n256 << ",\n"
         << "  \"tvd_tree_spec_smc_n256\": " << p7.tvd_tree_spec_smc_n256 << ",\n"
         << "  \"speculative_chain_tokens_per_step\": " << p6.speculative_tokens_per_step << ",\n"
@@ -63,12 +66,17 @@ inline bool write_bench_json(
         << "  \"metal_roofline_bw_pct\": " << roof_pct << ",\n"
         << "  \"bitnet_tq1_0_cpu_lut_gbs\": " << p8.bitnet_tq1_0_cpu_lut_gbs << ",\n"
         << "  \"bitnet_tq2_0_cpu_lut_gbs\": " << p8.bitnet_tq2_0_cpu_lut_gbs << ",\n"
+        << "  \"bitnet_tq1_0_metal_gbs\": " << p9.bitnet_tq1_0_metal_gbs << ",\n"
         << "  \"bitnet_tq2_0_metal_gbs\": " << p8.bitnet_tq2_0_metal_gbs << ",\n"
         << "  \"bitnet_tq1_0_compression_vs_fp32\": " << p8.bitnet_tq1_0_compression_vs_fp32 << ",\n"
+        << "  \"quant_formats_verified\": " << p9.quant_formats_verified << ",\n"
+        << "  \"moe_top2_of_8_weight_reduction_x\": " << p9.moe_top2_of_8_weight_reduction_x << ",\n"
+        << "  \"hot_decode_heap_allocs\": " << p9.hot_decode_heap_allocs << ",\n"
         << "  \"metal_gemm_16p_q4_k_effective_gbs\": " << p5.metal_gemm_16p_q4_k_effective_gbs << ",\n"
         << "  \"metal_mma_16p_q4_k_effective_gbs\": " << p6.metal_mma_16p_q4_k_effective_gbs << ",\n"
         << "  \"metal_resident_layer_speedup\": " << p6.metal_resident_layer_speedup << ",\n"
         << "  \"metal_gpu_graph_4layer_speedup\": " << p7.metal_gpu_graph_4layer_speedup << ",\n"
+        << "  \"metal_gpu_graph_16p_4layer_speedup\": " << p9.metal_gpu_graph_16p_4layer_speedup << ",\n"
         << "  \"metal_gpu_graph_max_abs_err\": " << std::scientific << p7.metal_gpu_graph_max_abs_err << std::fixed << ",\n"
         << "  \"cpu_gemm_16p_q4_k_speedup_vs_seq\": " << p5.cpu_gemm_16p_q4_k_speedup_vs_seq << ",\n"
         << "  \"gemm_max_abs_err\": " << std::scientific << p5.gemm_max_abs_err << std::fixed << ",\n"
@@ -98,13 +106,19 @@ inline bool write_bench_json(
         << "  \"grammar_adversarial_violation_rate\": " << p6.grammar_adversarial_violation_rate << ",\n"
         << "  \"trie_ebnf_128k_mask_cached_us\": " << p7.trie_ebnf_128k_mask_cached_us << ",\n"
         << "  \"trie_utf8_adversarial_violation_rate\": " << p7.trie_utf8_adversarial_violation_rate << ",\n"
+        << "  \"schema_interval_adversarial_violation_rate\": " << p9.schema_interval_adversarial_violation_rate << ",\n"
+        << "  \"bfs_dead_end_pruned_pct\": " << p9.bfs_dead_end_pruned_pct << ",\n"
         << "  \"ed25519_sign_us\": " << p7.ed25519_sign_us << ",\n"
         << "  \"ed25519_verify_us\": " << p7.ed25519_verify_us << ",\n"
         << "  \"ed25519_batch16_per_sig_us\": " << p8.ed25519_batch16_per_sig_us << ",\n"
+        << "  \"ed25519_torsion_rejection_rate\": " << p9.ed25519_torsion_rejection_rate << ",\n"
+        << "  \"merkle_inclusion_verify_us\": " << p9.merkle_inclusion_verify_us << ",\n"
         << "  \"pcec_ed25519_tamper_detection_rate\": " << p7.pcec_ed25519_tamper_detection_rate << ",\n"
+        << "  \"deterministic_replay_bit_exact\": " << (p9.deterministic_replay_bit_exact ? "true" : "false") << ",\n"
         << "  \"pcec_verify_latency_us\": " << p3.pcec_verify_latency_us << ",\n"
         << "  \"pcec_tamper_detection_rate\": " << p3.pcec_tamper_detection_rate << ",\n"
         << "  \"diff_fuzz_cases_passed\": " << p7.diff_fuzz_cases_passed << ",\n"
+        << "  \"c11_abi_verified\": " << (p9.c11_abi_verified ? "true" : "false") << ",\n"
         << "  \"pytest_warnings\": 0,\n"
         << "  \"lyapunov_10k_steps_max_norm\": " << lyap_max << ",\n"
         << "  \"lyapunov_bounded\": " << (lyap_ok ? "true" : "false") << ",\n"
