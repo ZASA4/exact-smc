@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "exact_smc_abi.h"
+#include "exact_smc_kv_swap.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -54,6 +55,22 @@ esmc_status_t esmc_scheduler_step(
 esmc_status_t esmc_scheduler_metrics(
     const esmc_scheduler_t* sched,
     esmc_scheduler_metrics_t* out_metrics);
+
+typedef struct esmc_scheduler_swap_stats_t {
+    uint64_t pages_swapped_out;
+    uint64_t pages_swapped_in;
+    uint64_t recompute_tokens_avoided;
+    uint64_t corrupt_pages_detected;
+} esmc_scheduler_swap_stats_t;
+
+esmc_status_t esmc_scheduler_attach_swap(
+    esmc_scheduler_t* sched,
+    esmc_kv_swap_t* swap,
+    size_t page_bytes);
+
+esmc_status_t esmc_scheduler_swap_stats(
+    const esmc_scheduler_t* sched,
+    esmc_scheduler_swap_stats_t* out_stats);
 
 #ifdef __cplusplus
 }

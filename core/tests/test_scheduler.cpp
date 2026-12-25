@@ -1,7 +1,9 @@
 #include "exact_smc_scheduler.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 
 int test_scheduler() {
@@ -70,7 +72,48 @@ int test_scheduler() {
     esmc_scheduler_destroy(ms);
     if (ms_m.active_pages > cfg.max_kv_pages) return 7;
 
-    std::printf("  Scheduler32: completed=32/32 ticks=%u prefix_reuse=%.2f%% preempts=%llu leaks=0\n",
-                ticks, m.prefix_reuse_pct, static_cast<unsigned long long>(m.preemptions));
+    // 32-client mixed-priority scheduler with SHA-256 NVMe KV-Swap attached (zero-recompute preemption).
+    char tmpl[] = "/tmp/esmc_sched_swap_XXXXXX";
+    const int sfd = ::mkstemp(tmpl);
+    if (sfd < 0) return 8;
+    ::close(sfd);
+    esmc_kv_swap_t* swap = nullptr;
+    if (esmc_kv_swap_create(tmpl, 1024u, 256u, &swap) != ESMC_OK) { ::unlink(tmpl); return 9; }
+    esmc_scheduler_t* sw_s = nullptr;
+    if (esmc_scheduler_create(&cfg, &sw_s) != ESMC_OK) { esmc_kv_swap_destroy(swap); return 10; }
+    if (esmc_scheduler_attach_swap(sw_s, swap, 1024u) != ESMC_OK) {
+        esmc_scheduler_destroy(sw_s); esmc_kv_swap_destroy(swap); return 11;
+    }
+    for (uint32_t c = 0; c < 32u; ++c) {
+        std::vector<uint32_t> p = sys_prompt;
+        for (uint32_t j = 0; j < 16u; ++j) p.push_back(7000u + c * 32u + j);
+        const uint32_t max_new = (c % 4u == 0u) ? 6u : 24u;
+        const int32_t prio = (c % 4u == 0u) ? 3 : 0;
+        esmc_scheduler_submit(sw_s, uint64_t(c + 1u), p.data(), p.size(), max_new, prio);
+    }
+    esmc_scheduler_metrics_t sm{};
+    for (uint32_t t = 0; t < 2000u; ++t) {
+        esmc_scheduler_step(sw_s, stepped, 32, &count);
+        esmc_scheduler_metrics(sw_s, &sm);
+        if (sm.completed_requests == 32u) break;
+    }
+    esmc_scheduler_swap_stats_t ss{};
+    esmc_scheduler_swap_stats(sw_s, &ss);
+    esmc_scheduler_destroy(sw_s);
+    esmc_kv_swap_destroy(swap);
+    if (sm.completed_requests != 32u || sm.active_pages != 0u ||
+        ss.corrupt_pages_detected != 0u || ss.pages_swapped_out != ss.pages_swapped_in) {
+        std::fprintf(stderr, "FAIL: sched_swap comp=%llu/32 out=%llu in=%llu corrupt=%llu\n",
+                     static_cast<unsigned long long>(sm.completed_requests),
+                     static_cast<unsigned long long>(ss.pages_swapped_out),
+                     static_cast<unsigned long long>(ss.pages_swapped_in),
+                     static_cast<unsigned long long>(ss.corrupt_pages_detected));
+        return 12;
+    }
+
+    std::printf("  Scheduler32: completed=32/32 ticks=%u prefix_reuse=%.2f%% preempts=%llu swap_pages=%llu avoided=%llu tok leaks=0\n",
+                ticks, m.prefix_reuse_pct, static_cast<unsigned long long>(m.preemptions),
+                static_cast<unsigned long long>(ss.pages_swapped_in),
+                static_cast<unsigned long long>(ss.recompute_tokens_avoided));
     return 0;
 }

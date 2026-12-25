@@ -1,4 +1,5 @@
 #include "exact_smc_scheduler.h"
+#include "scheduler_swap.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -59,37 +60,29 @@ struct esmc_scheduler_t {
     uint64_t preemptions = 0;
     uint64_t completed = 0;
     uint64_t active_pages = 0;
+    esmc_sched_swap::SwapState swap;
 
     uint32_t alloc_page(uint64_t hash, bool cacheable) {
         if (free_pages.empty()) return UINT32_MAX;
-        const uint32_t pid = free_pages.back();
-        free_pages.pop_back();
+        const uint32_t pid = free_pages.back(); free_pages.pop_back();
         pages[pid] = PhysPage{1u, hash, cacheable};
         if (cacheable) prefix_map[hash] = pid;
-        ++active_pages;
-        ++total_alloc;
+        ++active_pages; ++total_alloc;
         return pid;
     }
-
     void release_page(uint32_t pid) {
         PhysPage& p = pages[pid];
         if (p.ref_count == 0) return;
-        --p.ref_count;
-        if (p.ref_count == 0) {
+        if (--p.ref_count == 0) {
             if (p.in_prefix_map) {
                 auto it = prefix_map.find(p.hash);
                 if (it != prefix_map.end() && it->second == pid) prefix_map.erase(it);
                 p.in_prefix_map = false;
             }
-            free_pages.push_back(pid);
-            --active_pages;
+            free_pages.push_back(pid); --active_pages;
         }
     }
-
-    void release_req_pages(Request& r) {
-        for (uint32_t pid : r.page_ids) release_page(pid);
-        r.page_ids.clear();
-    }
+    void release_req_pages(Request& r) { for (uint32_t pid : r.page_ids) release_page(pid); r.page_ids.clear(); }
 
     size_t count_unique_needed(const Request& r) const {
         const size_t total_toks = r.tokens.size();
@@ -109,6 +102,10 @@ struct esmc_scheduler_t {
     }
 
     bool admit_req(Request& r) {
+        if (r.state == ReqState::PREEMPTED && swap.tier != nullptr) {
+            const esmc_status_t src = esmc_sched_swap::restore_saved(swap, r.id, cfg.page_size);
+            if (src != ESMC_OK) return false;
+        }
         const size_t need = count_unique_needed(r);
         if (need > free_pages.size()) return false;
         const size_t total_toks = r.tokens.size();
@@ -153,6 +150,12 @@ struct esmc_scheduler_t {
             }
         }
         if (victim == reqs.size()) return false;
+        if (swap.tier != nullptr) {
+            std::vector<uint32_t> refs(pages.size(), 0u);
+            for (size_t i = 0; i < pages.size(); ++i) refs[i] = pages[i].ref_count;
+            esmc_sched_swap::offload_unshared(
+                swap, reqs[victim].id, reqs[victim].tokens, reqs[victim].page_ids, refs, cfg.page_size);
+        }
         release_req_pages(reqs[victim]);
         reqs[victim].state = ReqState::PREEMPTED;
         ++preemptions;
@@ -211,7 +214,8 @@ extern "C" esmc_status_t esmc_scheduler_step(
         for (size_t i = 0; i < s->reqs.size(); ++i) {
             const auto& r = s->reqs[i];
             if (r.state != ReqState::WAITING && r.state != ReqState::PREEMPTED) continue;
-            const int64_t score = int64_t(r.priority) + int64_t(r.wait_steps / 2u) +
+            const int64_t sla_boost = (r.max_new <= 8u) ? 4 : 0;
+            const int64_t score = int64_t(r.priority) + sla_boost + int64_t(r.wait_steps / 2u) +
                                   (r.state == ReqState::PREEMPTED ? 10 : 0);
             if (score > best_score) { best_score = score; best = i; }
         }
@@ -267,5 +271,22 @@ extern "C" esmc_status_t esmc_scheduler_metrics(
         ? (100.0 * double(s->prefix_reused) / double(s->prefix_total))
         : 0.0;
     *out_m = m;
+    return ESMC_OK;
+}
+
+extern "C" esmc_status_t esmc_scheduler_attach_swap(
+    esmc_scheduler_t* s, esmc_kv_swap_t* swap, size_t page_bytes) {
+    if (!s || (swap && page_bytes == 0)) return ESMC_ERR_INVALID_ARG;
+    std::lock_guard<std::mutex> lk(s->mu);
+    s->swap.tier = swap;
+    s->swap.page_bytes = page_bytes;
+    return ESMC_OK;
+}
+
+extern "C" esmc_status_t esmc_scheduler_swap_stats(
+    const esmc_scheduler_t* s, esmc_scheduler_swap_stats_t* out_stats) {
+    if (!s || !out_stats) return ESMC_ERR_INVALID_ARG;
+    std::lock_guard<std::mutex> lk(s->mu);
+    *out_stats = s->swap.stats;
     return ESMC_OK;
 }
