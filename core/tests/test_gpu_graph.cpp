@@ -188,7 +188,53 @@ int test_gpu_graph() {
         std::fprintf(stderr, "FAIL: GpuGraph4L logit_err=%.3e logz_err=%.3e\n", max_err, max_lz_err);
         return 5;
     }
-    std::printf("  GpuGraph4L(1-CmdBuf+Mask+logZ): err=%.2e logz_err=%.2e speedup=%.2fx (gpu=%.1fus cpu=%.1fus metal=%d)\n",
-                max_err, max_lz_err, (gpu_us > 0.0 ? cpu_us / gpu_us : 1.0), gpu_us, cpu_us, esmc_metal_available());
+
+    // N=16 particle GPU-resident paged KV + ancestor resampling parity test.
+    esmc_smc_graph_cfg_t sc{c.n_layers, 16u, c.dim, c.kv_dim, c.ffn_dim, c.n_heads, c.n_kv_heads,
+                            c.head_dim, c.vocab_size, 1u, 4u, c.rms_eps, c.rope_theta};
+    esmc_smc_graph_t* sg = nullptr;
+    if (esmc_smc_graph_create(&sc, gl.data(), rms_f.data(), lm.data(), &sg) != ESMC_OK) return 6;
+    std::vector<float> xb(16u * c.dim), lg_b(16u * c.vocab_size), lz_b_vec(16u);
+    for (uint32_t p = 0; p < 16u; ++p) {
+        for (uint32_t i = 0; i < c.dim; ++i) xb[size_t(p) * c.dim + i] = 0.08f * std::sin(float(p * 11u + i) * 0.17f);
+    }
+    if (esmc_smc_graph_step_batch(sg, xb.data(), 16u, 0u, mask.data(), lg_b.data(), lz_b_vec.data()) != ESMC_OK) {
+        esmc_smc_graph_destroy(sg); return 7;
+    }
+    uint32_t anc[16];
+    for (uint32_t p = 0; p < 16u; ++p) anc[p] = p % 4u;
+    uint64_t kv_copied = 999u;
+    if (esmc_smc_graph_resample_ancestors(sg, anc, 16u, &kv_copied) != ESMC_OK || kv_copied != 0u) {
+        esmc_smc_graph_destroy(sg); return 8;
+    }
+    // Particles p=0 and p=4 share ancestor 0 at pos=0 and get private page at pos=1.
+    std::vector<float> xb_eq(16u * c.dim);
+    for (uint32_t p = 0; p < 16u; ++p) std::memcpy(xb_eq.data() + size_t(p) * c.dim, xb.data(), c.dim * sizeof(float));
+    if (esmc_smc_graph_step_batch(sg, xb_eq.data(), 16u, 1u, mask.data(), lg_b.data(), lz_b_vec.data()) != ESMC_OK) {
+        esmc_smc_graph_destroy(sg); return 9;
+    }
+    double batch_err = 0.0;
+    for (uint32_t i = 0; i < c.vocab_size; ++i) {
+        if (std::isfinite(lg_b[i])) batch_err = std::max(batch_err, std::fabs(double(lg_b[i] - lg_b[4u * c.vocab_size + i])));
+    }
+    // Verify particle 0 against independent CPU reference at pos=0,1.
+    for (auto& rl : ref_layers) {
+        std::fill(rl.kc.begin(), rl.kc.end(), 0.0f);
+        std::fill(rl.vc.begin(), rl.vc.end(), 0.0f);
+    }
+    double lz_r0 = 0.0;
+    ref_step(c, ref_layers, rms_f, lm, xb.data(), 0u, mask.data(), logits_r.data(), &lz_r0);
+    ref_step(c, ref_layers, rms_f, lm, xb_eq.data(), 1u, mask.data(), logits_r.data(), &lz_r0);
+    for (uint32_t i = 0; i < c.vocab_size; ++i) {
+        if (std::isfinite(logits_r[i])) batch_err = std::max(batch_err, std::fabs(double(lg_b[i] - logits_r[i])));
+    }
+    esmc_smc_graph_destroy(sg);
+    if (batch_err > 5e-4) {
+        std::fprintf(stderr, "FAIL: SMC16p batch_err=%.3e\n", batch_err);
+        return 11;
+    }
+
+    std::printf("  GpuGraph4L(1-CmdBuf+Mask+logZ): err=%.2e logz_err=%.2e speedup=%.2fx (gpu=%.1fus cpu=%.1fus metal=%d) SMC16p(err=%.2e zc=0B)\n",
+                max_err, max_lz_err, (gpu_us > 0.0 ? cpu_us / gpu_us : 1.0), gpu_us, cpu_us, esmc_metal_available(), batch_err);
     return 0;
 }
