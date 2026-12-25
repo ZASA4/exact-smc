@@ -38,6 +38,9 @@ int esmc_ed25519_verify_batch(
     size_t count,
     size_t* out_first_invalid_idx);
 
+/* Portable constant-time secret-key wipe loop with compiler memory barrier. */
+void esmc_ed25519_zeroize(void* buf, size_t len);
+
 #ifdef __cplusplus
 }
 #endif

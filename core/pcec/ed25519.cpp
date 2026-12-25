@@ -147,6 +147,9 @@ int pt_unpack_strict(Point& r, const uint8_t s[32]) {
     if (fe_is_zero(r.x) && sign == 1) return 0;
     if (fe_parity(r.x) != sign) fe_neg(r.x, r.x);
     fe_set_int(r.z, 1); fe_mul(r.t, r.x, r.y);
+    /* Reject all 8 small-order Curve25519 torsion points: [8]P == O iff torsion. */
+    Point t8; pt_dbl(t8, r); pt_dbl(t8, t8); pt_dbl(t8, t8);
+    if (fe_is_zero(t8.x) && fe_equal(t8.y, t8.z)) return 0;
     return 1;
 }
 
@@ -206,6 +209,13 @@ extern "C" esmc_status_t esmc_ed25519_keypair(
     return ESMC_OK;
 }
 
+extern "C" void esmc_ed25519_zeroize(void* buf, size_t len) {
+    if (!buf || len == 0) return;
+    volatile uint8_t* p = static_cast<volatile uint8_t*>(buf);
+    for (size_t i = 0; i < len; ++i) p[i] = 0u;
+    asm volatile("" : : "r"(buf) : "memory");
+}
+
 extern "C" esmc_status_t esmc_ed25519_sign(
     const uint8_t* msg, size_t msg_len, const uint8_t sk[64], uint8_t out_sig[64]) {
     if (!sk || !out_sig || (msg_len > 0 && !msg)) return ESMC_ERR_INVALID_ARG;
@@ -216,6 +226,9 @@ extern "C" esmc_status_t esmc_ed25519_sign(
     Point R; pt_scalarmult_base(R, r); pt_pack(out_sig, R);
     sha512_3(out_sig, 32, sk + 32, 32, msg, msg_len, k_wide); modL(k, k_wide);
     scalar_add_mul_modL(out_sig + 32, r, k, h);
+    esmc_ed25519_zeroize(h, sizeof(h));
+    esmc_ed25519_zeroize(r_wide, sizeof(r_wide));
+    esmc_ed25519_zeroize(r, sizeof(r));
     return ESMC_OK;
 }
 

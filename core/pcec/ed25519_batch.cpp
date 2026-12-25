@@ -8,14 +8,6 @@ namespace {
 
 using namespace esmc_ed25519_internal;
 
-void pt_scalarmult_128_vartime(Point& r, const Point& p, const uint8_t z[16]) {
-    pt_identity(r);
-    for (int i = 127; i >= 0; --i) {
-        pt_dbl(r, r);
-        if ((z[i >> 3] >> (i & 7)) & 1) pt_add(r, r, p);
-    }
-}
-
 void scalar_mul_128_256_modL(uint8_t out[32], const uint8_t z[16], const uint8_t s[32]) {
     uint64_t t[64]{};
     for (int i = 0; i < 16; ++i) {
@@ -56,6 +48,16 @@ int scan_first_invalid(
     return 1;
 }
 
+inline int nibble_at(const uint8_t s[32], int w) {
+    const uint8_t b = s[w >> 1];
+    return (w & 1) ? int(b >> 4) : int(b & 0x0Fu);
+}
+
+inline void build_win4_table(Point tbl[15], const Point& P) {
+    pt_copy(tbl[0], P);
+    for (int j = 1; j < 15; ++j) pt_add(tbl[j], tbl[j - 1], P);
+}
+
 }
 
 extern "C" int esmc_ed25519_verify_batch(
@@ -92,26 +94,44 @@ extern "C" int esmc_ed25519_verify_batch(
     sha512(seed_buf.data(), seed_buf.size(), master_seed);
 
     uint8_t sum_zS[32]{};
-    Point rhs;
-    pt_identity(rhs);
+    std::vector<uint8_t> z_all(count * 16u, 0u);
+    std::vector<uint8_t> zh_all(count * 32u, 0u);
+    std::vector<Point> tbl_R(count * 15u);
+    std::vector<Point> tbl_A(count * 15u);
 
     for (size_t i = 0; i < count; ++i) {
         uint8_t idx_le[8];
         for (int b = 0; b < 8; ++b) idx_le[b] = uint8_t((uint64_t(i) >> (8 * b)) & 0xFFu);
         uint8_t z_full[64];
         sha512_2(master_seed, 64, idx_le, 8, z_full);
-        z_full[0] |= 1u; // Guarantee strictly non-zero 128-bit weight.
+        z_full[0] |= 1u;
+        std::memcpy(z_all.data() + i * 16u, z_full, 16u);
 
-        uint8_t zS[32], zh[32];
+        uint8_t zS[32];
         scalar_mul_128_256_modL(zS, z_full, sigs[i] + 32);
         scalar_add_modL(sum_zS, zS);
-        scalar_mul_128_256_modL(zh, z_full, h_all.data() + i * 32u);
+        scalar_mul_128_256_modL(zh_all.data() + i * 32u, z_full, h_all.data() + i * 32u);
 
-        Point zR, zhA;
-        pt_scalarmult_128_vartime(zR, pts_R[i], z_full);
-        pt_scalarmult(zhA, pts_A[i], zh);
-        pt_add(rhs, rhs, zR);
-        pt_add(rhs, rhs, zhA);
+        build_win4_table(tbl_R.data() + i * 15u, pts_R[i]);
+        build_win4_table(tbl_A.data() + i * 15u, pts_A[i]);
+    }
+
+    /* Simultaneous 4-bit windowed Straus MSM: ONE shared 64-window doubling loop! */
+    Point rhs;
+    pt_identity(rhs);
+    for (int w = 63; w >= 0; --w) {
+        if (w < 63) {
+            pt_dbl(rhs, rhs); pt_dbl(rhs, rhs); pt_dbl(rhs, rhs); pt_dbl(rhs, rhs);
+        }
+        for (size_t i = 0; i < count; ++i) {
+            const int na = nibble_at(zh_all.data() + i * 32u, w);
+            if (na != 0) pt_add(rhs, rhs, tbl_A[i * 15u + size_t(na - 1)]);
+            if (w < 32) {
+                const uint8_t b = z_all[i * 16u + size_t(w >> 1)];
+                const int nr = (w & 1) ? int(b >> 4) : int(b & 0x0Fu);
+                if (nr != 0) pt_add(rhs, rhs, tbl_R[i * 15u + size_t(nr - 1)]);
+            }
+        }
     }
 
     Point lhs;

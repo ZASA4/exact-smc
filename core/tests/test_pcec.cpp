@@ -107,6 +107,16 @@ int test_pcec() {
     const uint8_t bad_key[] = "wrong-key";
     if (esmc_pcec_verify(&cert, bad_key, sizeof(bad_key) - 1u) != 0) return 12;
 
-    std::printf("  PCEC verify=%.2f us tamper_detected=%d/256\n", us, detected);
+    // Merkle inclusion proof verification & 1-bit tamper rejection across all 6 leaves.
+    for (uint8_t li = 0; li < 6u; ++li) {
+        esmc_merkle_proof_t proof{};
+        if (esmc_merkle_prove_leaf(&cert, li, &proof) != ESMC_OK) return 13;
+        if (esmc_merkle_verify_leaf(leaves[li], cert.merkle_root, &proof) != 1) return 14;
+        uint8_t bad_leaf[32]; std::memcpy(bad_leaf, leaves[li], 32);
+        bad_leaf[li] ^= 1u;
+        if (esmc_merkle_verify_leaf(bad_leaf, cert.merkle_root, &proof) != 0) return 15;
+    }
+
+    std::printf("  PCEC verify=%.2f us tamper_detected=%d/256 merkle_inclusion=6/6\n", us, detected);
     return 0;
 }

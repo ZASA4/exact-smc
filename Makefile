@@ -72,6 +72,7 @@ LIB_SRCS := \
   core/model/chunked_prefill.cpp \
   core/memory/lyapunov_fast_state.cpp \
   core/pcec/sha256_merkle.cpp \
+  core/pcec/merkle_proof.cpp \
   core/pcec/sha512.cpp \
   core/pcec/ed25519.cpp \
   core/pcec/ed25519_batch.cpp

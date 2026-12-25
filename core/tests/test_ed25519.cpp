@@ -154,6 +154,32 @@ int test_ed25519() {
         }
     }
 
+    // Small-order Curve25519 torsion-point rejection (all 8 canonical low-order points).
+    static const char* kTorsionHex[8] = {
+        "0100000000000000000000000000000000000000000000000000000000000000",
+        "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000080",
+        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+    };
+    int torsion_rejected = 0;
+    for (int t = 0; t < 8; ++t) {
+        const auto tpk = from_hex(kTorsionHex[t]);
+        uint8_t zero_sig[64]{};
+        std::memcpy(zero_sig, tpk.data(), 32);
+        if (esmc_ed25519_verify(cert.merkle_root, 32, tpk.data(), zero_sig) == 0) ++torsion_rejected;
+    }
+    if (torsion_rejected != 8) {
+        std::fprintf(stderr, "FAIL: torsion rejected %d/8\n", torsion_rejected); return 11;
+    }
+    // Verify constant-time secret-key zeroization.
+    uint8_t secret_tmp[32]; std::memset(secret_tmp, 0xA5, sizeof(secret_tmp));
+    esmc_ed25519_zeroize(secret_tmp, sizeof(secret_tmp));
+    for (int i = 0; i < 32; ++i) if (secret_tmp[i] != 0) return 12;
+
     const auto ts0 = std::chrono::steady_clock::now();
     for (int i = 0; i < 20; ++i) esmc_ed25519_sign(cert.merkle_root, 32, sk, sig);
     const auto ts1 = std::chrono::steady_clock::now();
@@ -164,7 +190,7 @@ int test_ed25519() {
     const double sus = std::chrono::duration<double, std::micro>(ts1 - ts0).count() / 20.0;
     const double vus = std::chrono::duration<double, std::micro>(ts2 - ts1).count() / 20.0;
     const double bus = std::chrono::duration<double, std::micro>(ts3 - ts2).count() / (5.0 * double(kBatch));
-    std::printf("  Ed25519 RFC8032(v1,v2,v3)=PASS tamper=500/500 batch16=16/16 sign=%.1fus verify=%.1fus batch/sig=%.1fus\n",
+    std::printf("  Ed25519 RFC8032(v1,v2,v3)=PASS torsion=8/8 tamper=500/500 batch16=16/16 sign=%.1fus verify=%.1fus batch/sig=%.1fus\n",
                 sus, vus, bus);
     return 0;
 }

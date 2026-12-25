@@ -54,6 +54,23 @@ int esmc_pcec_verify_ed25519(
     const uint8_t ed25519_pk[32],
     const uint8_t sig[64]);
 
+typedef struct esmc_merkle_proof_t {
+    uint8_t leaf_index;
+    uint8_t path_len;
+    uint8_t sibling_is_left[4];
+    uint8_t siblings[4][32];
+} esmc_merkle_proof_t;
+
+esmc_status_t esmc_merkle_prove_leaf(
+    const esmc_pcec_t* cert,
+    uint8_t leaf_index,
+    esmc_merkle_proof_t* out_proof);
+
+int esmc_merkle_verify_leaf(
+    const uint8_t leaf_hash[32],
+    const uint8_t merkle_root[32],
+    const esmc_merkle_proof_t* proof);
+
 #ifdef __cplusplus
 }
 #endif
