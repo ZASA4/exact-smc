@@ -1,0 +1,318 @@
+{
+  "trials": 256,
+  "seed": 42,
+  "num_methods": 6,
+  "num_domains": 5,
+  "domains": {
+    "json_schema": {
+      "domain": "json_schema",
+      "description": "JSON-Schema Draft-2020-12 with required keys and additionalProperties=false traps",
+      "num_valid_paths": 3,
+      "exact_partition_z": 0.24936453,
+      "methods": {
+        "greedy": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.0,
+          "tvd": 0.8727644607673023,
+          "del_moral_z_rel_err": 0.832584832967545,
+          "compute_savings_pct": 0.0
+        },
+        "local_masking": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.23828125,
+          "tvd": 0.6344832107673023,
+          "del_moral_z_rel_err": 0.005962496889275872,
+          "compute_savings_pct": 0.0
+        },
+        "exact_smc_n64": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.8658040499111367,
+          "tvd": 0.006960410856163779,
+          "del_moral_z_rel_err": 0.0015416040008464985,
+          "compute_savings_pct": 0.0
+        },
+        "twisted_smc_n64": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.8695678877693491,
+          "tvd": 0.0074819290602927,
+          "del_moral_z_rel_err": 3.801425024375321e-08,
+          "compute_savings_pct": 0.0
+        },
+        "adaptive_smc": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.8414272947338601,
+          "tvd": 0.03133716603344473,
+          "del_moral_z_rel_err": 0.015480556209415049,
+          "compute_savings_pct": 66.96
+        },
+        "tree_spec_depth6_smc": {
+          "validity_rate": 1.0000000000000002,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.8685239224489127,
+          "tvd": 0.0053163230113750515,
+          "del_moral_z_rel_err": 0.018822101427134606,
+          "compute_savings_pct": 50.0
+        }
+      }
+    },
+    "sql_select": {
+      "domain": "sql_select",
+      "description": "Read-only SQL SELECT rejecting UNION/DROP injection traps",
+      "num_valid_paths": 3,
+      "exact_partition_z": 0.25349259,
+      "methods": {
+        "greedy": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.0,
+          "tvd": 0.8941285832269418,
+          "del_moral_z_rel_err": 0.8588381089565308,
+          "compute_savings_pct": 0.0
+        },
+        "local_masking": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.2421875,
+          "tvd": 0.6519410832269418,
+          "del_moral_z_rel_err": 0.02683873496297345,
+          "compute_savings_pct": 0.0
+        },
+        "exact_smc_n64": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.8889435601364991,
+          "tvd": 0.013351632490469632,
+          "del_moral_z_rel_err": 0.009873118552549348,
+          "compute_savings_pct": 0.0
+        },
+        "twisted_smc_n64": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.8953247151666592,
+          "tvd": 0.0044536948812849975,
+          "del_moral_z_rel_err": 3.6959780179863096e-08,
+          "compute_savings_pct": 0.0
+        },
+        "adaptive_smc": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.861117699611621,
+          "tvd": 0.035967913165219606,
+          "del_moral_z_rel_err": 0.021448113464078353,
+          "compute_savings_pct": 66.93
+        },
+        "tree_spec_depth6_smc": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.8864793871377034,
+          "tvd": 0.008336638638471595,
+          "del_moral_z_rel_err": 0.013903248743901081,
+          "compute_savings_pct": 50.0
+        }
+      }
+    },
+    "tool_dsl": {
+      "domain": "tool_dsl",
+      "description": "MCP Tool-Call DSL enforcing whitelist, argument types, and zero injection",
+      "num_valid_paths": 3,
+      "exact_partition_z": 0.26419748,
+      "methods": {
+        "greedy": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.0,
+          "tvd": 0.8650619985412108,
+          "del_moral_z_rel_err": 0.8176513417669926,
+          "compute_savings_pct": 0.0
+        },
+        "local_masking": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.26953125,
+          "tvd": 0.5955307485412108,
+          "del_moral_z_rel_err": 0.030412312763339968,
+          "compute_savings_pct": 0.0
+        },
+        "exact_smc_n64": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.85528564453125,
+          "tvd": 0.009917923518986932,
+          "del_moral_z_rel_err": 0.005033485601207423,
+          "compute_savings_pct": 0.0
+        },
+        "twisted_smc_n64": {
+          "validity_rate": 0.9999999999999999,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.8648681279982681,
+          "tvd": 0.005767539664593077,
+          "del_moral_z_rel_err": 2.6390371995357978e-08,
+          "compute_savings_pct": 0.0
+        },
+        "adaptive_smc": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.8378636738280794,
+          "tvd": 0.027198324713131147,
+          "del_moral_z_rel_err": 0.0021397693530316748,
+          "compute_savings_pct": 66.96
+        },
+        "tree_spec_depth6_smc": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.8641357421875,
+          "tvd": 0.008880325862736932,
+          "del_moral_z_rel_err": 0.023064499442133197,
+          "compute_savings_pct": 50.0
+        }
+      }
+    },
+    "typed_ast": {
+      "domain": "typed_ast",
+      "description": "Typed scoped expression AST enforcing declared symbols and return types",
+      "num_valid_paths": 3,
+      "exact_partition_z": 0.22259766,
+      "methods": {
+        "greedy": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.0,
+          "tvd": 0.8868023039262181,
+          "del_moral_z_rel_err": 0.8548747344977251,
+          "compute_savings_pct": 0.0
+        },
+        "local_masking": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.234375,
+          "tvd": 0.6524273039262181,
+          "del_moral_z_rel_err": 0.05585835355037511,
+          "compute_savings_pct": 0.0
+        },
+        "exact_smc_n64": {
+          "validity_rate": 0.9999999999999999,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.8765703150551565,
+          "tvd": 0.01023198887107385,
+          "del_moral_z_rel_err": 0.013872529360694646,
+          "compute_savings_pct": 0.0
+        },
+        "twisted_smc_n64": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.8933105531007755,
+          "tvd": 0.00650824917456283,
+          "del_moral_z_rel_err": 2.6606365330724263e-08,
+          "compute_savings_pct": 0.0
+        },
+        "adaptive_smc": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.8352722206038248,
+          "tvd": 0.062041654696832885,
+          "del_moral_z_rel_err": 0.006366511305354142,
+          "compute_savings_pct": 67.09
+        },
+        "tree_spec_depth6_smc": {
+          "validity_rate": 0.9999999999999999,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.8784843996868587,
+          "tvd": 0.00831790423937269,
+          "del_moral_z_rel_err": 0.010002278635145813,
+          "compute_savings_pct": 50.0
+        }
+      }
+    },
+    "linear_interval": {
+      "domain": "linear_interval",
+      "description": "Incremental interval & linear inequality constraint (x >= 0, y >= 0, x + y <= 100)",
+      "num_valid_paths": 3,
+      "exact_partition_z": 0.23746021,
+      "methods": {
+        "greedy": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.0,
+          "tvd": 0.8871898567217966,
+          "del_moral_z_rel_err": 0.8534933049620299,
+          "compute_savings_pct": 0.0
+        },
+        "local_masking": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.22265625,
+          "tvd": 0.6645336067217966,
+          "del_moral_z_rel_err": 0.027251448163466585,
+          "compute_savings_pct": 0.0
+        },
+        "exact_smc_n64": {
+          "validity_rate": 0.9999999999999999,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.8803179910347523,
+          "tvd": 0.016286673532322292,
+          "del_moral_z_rel_err": 0.0008999068786041671,
+          "compute_savings_pct": 0.0
+        },
+        "twisted_smc_n64": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.8895873947297337,
+          "tvd": 0.003486860925915297,
+          "del_moral_z_rel_err": 1.1319898931406634e-07,
+          "compute_savings_pct": 0.0
+        },
+        "adaptive_smc": {
+          "validity_rate": 1.0,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.8466120463971719,
+          "tvd": 0.0405778103246269,
+          "del_moral_z_rel_err": 0.01577085177634301,
+          "compute_savings_pct": 66.89
+        },
+        "tree_spec_depth6_smc": {
+          "validity_rate": 0.9999999999999999,
+          "semantic_soundness": 1.0,
+          "semantic_violations": 0,
+          "trap_avoidance_rate": 0.878828203203006,
+          "tvd": 0.010003062674197698,
+          "del_moral_z_rel_err": 0.01270586013185226,
+          "compute_savings_pct": 50.0
+        }
+      }
+    }
+  }
+}
